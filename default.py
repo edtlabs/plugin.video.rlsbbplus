@@ -282,7 +282,8 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                 raw_name = name
                 name = '[B][COLORgold]{0}[/COLOR][/B]'.format(name)
                 mode = 'GetPack' if 'tv-packs' in url else 'GetLinks'
-                kind = 'tv' if 'tv' in section else 'movie'
+                # section may be absent on the Next-Page call (older dirs never passed it)
+                kind = 'tv' if ('tv' in str(section) or 'tv-packs' in str(url)) else 'movie'
                 cm = [_trailer_cm(raw_name, kind)] + allfun
                 addon.add_directory({'mode': mode, 'section': section, 'url': movieUrl, 'img': img, 'plot': desc},
                                     {'title': name, 'plot': desc}, cm, img=img, fanart=FANART)
@@ -290,7 +291,7 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                 break
         # keep iterating until the last page is reached
         if 'next page-numbers' in html:
-            addon.add_directory({'mode': 'GetTitles', 'url': url, 'startPage': str(end), 'numOfPages': numOfPages},
+            addon.add_directory({'mode': 'GetTitles', 'section': section, 'url': url, 'startPage': str(end), 'numOfPages': numOfPages},
                                 {'title': control.lang(32010).encode('utf-8')},
                                 img=IconPath + 'next_page.png', fanart=FANART)
     except BaseException:
