@@ -45,9 +45,11 @@ REPO_ADDON_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <import addon="xbmc.addon" version="12.0.0"/>
     </requires>
     <extension point="xbmc.addon.repository" name="ReleaseBB Repository">
-        <info compressed="false">{base}/addons.xml</info>
-        <checksum verify="md5">{base}/addons.xml.md5</checksum>
-        <datadir zip="true">{base}</datadir>
+        <dir minversion="18.0.0">
+            <info compressed="false">{base}/addons.xml</info>
+            <checksum verify="md5">{base}/addons.xml.md5</checksum>
+            <datadir zip="true">{base}</datadir>
+        </dir>
     </extension>
     <extension point="xbmc.addon.metadata">
         <summary lang="en_GB">Catalog add-on for the ReleaseBB fork</summary>
