@@ -46,5 +46,6 @@
         <setting id="clearcache" type="action" label="Clear Cache" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)" />
         <setting id="resetviews" type="action" label="Reset View-Types" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=del_views)" />
         <setting id="forceupdate" type="action" label="Force Update" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=forceupdate)" />
+        <setting id="trailer_player" type="labelenum" label="Trailer player" values="SmartTube,YouTube addon" default="SmartTube"/>
     </category>
 </settings>

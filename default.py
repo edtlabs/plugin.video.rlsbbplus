@@ -279,10 +279,13 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                 # match = re.compile('postHeader.+?href="(.+?)".+?>(.+?)<.+?src=.+? src="(.+?).+?(Plot:.+?)</p>"', re.DOTALL).findall(html)
                 # for movieUrl, name, img, desc in match:
                 desc = Sinopsis(desc)
+                raw_name = name
                 name = '[B][COLORgold]{0}[/COLOR][/B]'.format(name)
                 mode = 'GetPack' if 'tv-packs' in url else 'GetLinks'
+                kind = 'tv' if 'tv' in section else 'movie'
+                cm = [_trailer_cm(raw_name, kind)] + allfun
                 addon.add_directory({'mode': mode, 'section': section, 'url': movieUrl, 'img': img, 'plot': desc},
-                                    {'title': name, 'plot': desc}, allfun, img=img, fanart=FANART)
+                                    {'title': name, 'plot': desc}, cm, img=img, fanart=FANART)
             if 'next page-numbers' not in html:
                 break
         # keep iterating until the last page is reached
@@ -558,6 +561,8 @@ def GetLinks(section, url, img, plot):  # Get Links
                                (name, img, link))
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
+                t_kind = 'tv' if (metadata or {}).get('season') else 'movie'
+                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'))] + cm
                 addon.add_directory(
                     {'mode': 'PlayVideo', 'url': link, 'metadata': metadata_json, 'img': img, 'title': name, 'plot': plot},
                     {'title': title, 'plot': plot}, cm, img=img, fanart=FANART, is_folder=False)
@@ -579,6 +584,8 @@ def GetLinks(section, url, img, plot):  # Get Links
                                (name, img, link))
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
+                t_kind = 'tv' if (metadata or {}).get('season') else 'movie'
+                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'))] + cm
                 addon.add_directory(
                     {'mode': 'PlayVideo', 'url': link, 'metadata': metadata_json, 'img': img, 'title': name, 'plot': plot},
                     {'title': title, 'plot': plot}, cm, img=img, fanart=FANART, is_folder=False)
@@ -614,6 +621,127 @@ def cloudflare_mode(url):
     # result = req.text
     #xbmc.log('RESULTTTTT: %s' % result)
     return result
+
+
+##########################
+######## TRAILER #########
+##########################
+# Long-press context menu: resolve a movie/show trailer via TMDB (key-free) and
+# play it through the YouTube addon (HD/DASH where available).
+TMDB_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+           '(KHTML, like Gecko) Chrome/126.0 Safari/537.36')
+
+
+def _parse_release_name(name):
+    # "Some.Name.2024.1080p.Group..." / "Some.Show.S01E01.720p" -> ("Some Name", "2024")
+    n = re.sub(r'\[[^\]]*\]|\{[^\}]*\}', '', str(name))  # strip color/bb tags
+    n = re.sub(r'[._]+', ' ', n)
+    if ' ' not in n:
+        n = n.replace('-', ' ')  # rlsbb slug style: dark-hollow-2026-1080p-...
+    n = re.sub(r'\s+', ' ', n).strip()
+    # year first (lazy title + 19xx/20xx token + optional tail)
+    m = re.match(r'^(.*?)[\s\(\[]((?:19|20)\d{2})(?:[\s\)\]].*)?$', n)
+    if m and m.group(1).strip():
+        return m.group(1).strip(' -_'), m.group(2)
+    # no year: cut quality / source / episode junk from the end
+    n = re.split(r'\s+(?:1080p|1080i|720p|720i|2160p|480p|540p)\b', n, flags=re.I)[0]
+    n = re.split(r'\s+(?:BluRay|Blu-Ray|WEB-DL|WEBRip|WEB|HDTV|REMUX|HDRip|BRRip|BDRip|DVDRip)\b', n, flags=re.I)[0]
+    n = re.split(r'\s+[sS]\d{1,2}[eE]\d{1,2}\b', n)[0]
+    return n.strip(' -_'), None
+
+
+def _is_tv_release(name):
+    return bool(re.search(r'[\.\s][sS]\d{1,2}[eE]\d{1,2}([\.\s]|$)', str(name)))
+
+
+def _tmdb_trailer_id(title, year, kind):
+    q = quote_plus(title.strip())
+    surl = 'https://www.themoviedb.org/search/%s?query=%s' % (kind, q)
+    html = client.request(surl, headers={'User-Agent': TMDB_UA})
+    addon.log('TRAILER: search %s -> %s bytes' % (surl, len(html) if html else 'None'))
+    if not html:
+        return None
+    html = six.ensure_text(html, encoding='utf-8', errors='ignore')
+    ids = re.findall(r'href="/%s/(\d+)[^"]*"' % kind, html)
+    if not ids:
+        return None
+    # prefer a result whose release year matches (window check around each link)
+    tmdb_id = ids[0]
+    if year:
+        for i, tm in enumerate(re.finditer(r'href="/%s/(\d+)[^"]*"' % kind, html)):
+            window = html[tm.start():tm.start() + 600]
+            if str(year) in window:
+                tmdb_id = tm.group(1)
+                break
+    vurl = 'https://www.themoviedb.org/%s/%s/videos' % (kind, tmdb_id)
+    addon.log('TRAILER: tmdb_id=%s videos url=%s' % (tmdb_id, vurl))
+    vhtml = client.request(vurl, headers={'User-Agent': TMDB_UA})
+    addon.log('TRAILER: videos page -> %s bytes' % (len(vhtml) if vhtml else 'None'))
+    if not vhtml:
+        return None
+    vhtml = six.ensure_text(vhtml, encoding='utf-8', errors='ignore')
+    vids = re.findall(r'/(?:video|watch\?v=|embed/)([A-Za-z0-9_-]{11})', vhtml) or \
+           re.findall(r'data-id="([A-Za-z0-9_-]{11})"', vhtml)
+    if not vids:
+        return None
+    # rank candidates: official > trailer > 4K/1080 labels
+    def _score(mo):
+        window = vhtml[mo.start():mo.start() + 400].lower()
+        s = 0
+        if 'official' in window:
+            s += 4
+        if 'trailer' in window:
+            s += 3
+        if '4k' in window or '2160' in window:
+            s += 2
+        if '1080' in window:
+            s += 1
+        return s
+    best, best_s = vids[0], -1
+    for vid in dict.fromkeys(vids):
+        mo = re.search(vid, vhtml)
+        s = _score(mo) if mo else 0
+        if s > best_s:
+            best, best_s = vid, s
+    return best
+
+
+def resolve_trailer(name, year=None, kind=None, show_dialog=True):
+    try:
+        if not kind:
+            kind = 'tv' if _is_tv_release(name) else 'movie'
+        if not year:
+            _, year = _parse_release_name(name)
+        title, _ = _parse_release_name(name)
+        addon.log('TRAILER: name=%r -> title=%r year=%r kind=%s' % (name, title, year, kind))
+        vid = _tmdb_trailer_id(title, year, kind)
+        addon.log('TRAILER: tmdb lookup -> %s' % vid)
+        if not vid:
+            if show_dialog:
+                control.infoDialog('No trailer found for "' + title + '"', NAME, ICON, 4000)
+            return
+        if show_dialog:
+            control.infoDialog('Playing trailer: ' + title, NAME, ICON, 2500)
+        player = (control.setting('trailer_player') or 'SmartTube').strip().lower()
+        addon.log('TRAILER: playing %s via player-setting=%r' % (vid, player))
+        if 'youtube' in player:
+            # in-Kodi playback through the official YouTube addon
+            xbmc.executebuiltin('PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % vid)
+        else:
+            # SmartTube (Android app): up to 4K; launches over Kodi,
+            # return to Kodi with the home/back button on the remote
+            xbmc.executebuiltin('Dialog.Close(all,true)')
+            xbmc.executebuiltin('StartAndroidActivity("org.smarttube.stable","android.intent.action.VIEW","","https://www.youtube.com/watch?v=%s")' % vid)
+    except BaseException:
+        if show_dialog:
+            control.infoDialog('Trailer lookup failed', NAME, ICON, 4000)
+
+
+def _trailer_cm(name, kind=None, year=None):
+    # context-menu item that replaces "Play next" position (addon items render on top)
+    return ('[COLOR lime]Trailer[/COLOR]',
+            'RunPlugin(plugin://plugin.video.releaseBB/?mode=play_trailer&t_title=%s&t_year=%s&t_kind=%s)'
+            % (quote_plus(str(name)), quote_plus(str(year or '')), quote_plus(str(kind or ''))))
 
 
 ##########################
@@ -1542,6 +1670,11 @@ elif mode == 'del_search_item':
     from resources.lib.modules import search
 
     search.del_search(query)
+elif mode == 'play_trailer':
+    _tn = addon.queries.get('t_title') or title or ''
+    _ty = addon.queries.get('t_year') or None
+    _tk = addon.queries.get('t_kind') or None
+    resolve_trailer(_tn, _ty, _tk)
 elif mode == 'autoplay':
     AutoPlay(url, img, plot)
 elif mode == 'PlayVideo':

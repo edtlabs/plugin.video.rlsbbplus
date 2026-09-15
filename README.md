@@ -46,6 +46,28 @@ Every sources list has a **`> AUTOPLAY - try each source until one plays`** entr
   spinner never stays on screen during playback
 - refuses to start if something is already playing (living-room safe)
 
+## Trailer context menu (v2.2.0)
+
+Long-press (context menu) on any movie/TV item shows a green **Trailer** action.
+It plays the trailer without leaving your flow:
+
+1. The release name is parsed locally: `Some.Name.2024.1080p.Group` →
+   *"Some Name" (2024)*; TV detection via `S01E01` markers picks the TMDB
+   *tv* search instead of *movie*.
+2. The matching TMDB entry is found via the public TMDB **website** search
+   (no API key needed), preferring the result whose year matches.
+3. The entry's `/videos` page is scanned for YouTube video IDs, ranked by
+   *official* > *trailer* > *4K/1080* labels.
+4. Playback: by default through the **SmartTube** Android app
+   (`StartAndroidActivity` with a `VIEW` intent on the watch URL —
+   up to 4K; return to Kodi with the home/back button). Optionally the
+   official **YouTube addon** can play in-Kodi instead (addon settings →
+   *Trailer player*).
+
+Note: Kodi cannot remove its **native** context items (Play next, Queue,
+Favorites...), but addon-provided items always render above the native ones,
+so *Trailer* sits at the very top of the menu.
+
 ## Deploying to an Android Kodi box
 
 **`adb push` does not reliably truncate existing files on Android** — pushing a
