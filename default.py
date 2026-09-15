@@ -7,6 +7,7 @@ import xbmcaddon
 import xbmcplugin
 import re
 import json
+import traceback
 import sys
 import os
 import threading
@@ -39,6 +40,24 @@ if six.PY2:
 else:
     import importlib
     importlib.reload(sys)
+
+
+def _oops_log(where):
+    # Log the real exception before showing the generic "Ooops" toast, so
+    # failures are diagnosable from kodi.log (v2.2.1's Next Page crash was
+    # invisible because these handlers swallowed the traceback silently).
+    try:
+        xbmc.log('%s: ERROR: %s' % (NAME, traceback.format_exc().replace('\n', ' | ')), xbmc.LOGERROR)
+    except BaseException:
+        pass
+
+
+def _oops_toast(where=''):
+    _oops_log(where)
+    try:
+        control.infoDialog(control.lang(32011).encode('utf-8'), NAME, ICON, 5000)
+    except BaseException:
+        pass
 
 ##### Queries ##########
 # Kodi's Addons.ExecuteAddon (object params form) rewrites the target to
@@ -228,11 +247,8 @@ def recommended_movies(url):
             name = '[B][COLORgold]{0}[/COLOR][/B]'.format(name)
             addon.add_directory(action, {'title': name, 'plot': 'N/A'}, allfun, img=item[1], fanart=FANART)
 
-
-
     except BaseException:
-        control.infoDialog(
-            control.lang(32011).encode('utf-8'), NAME, ICON, 5000)
+        _oops_toast('Categories')
 
     control.content(int(sys.argv[1]), 'movies')
     control.directory(int(sys.argv[1]))
@@ -295,7 +311,7 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                                 {'title': control.lang(32010).encode('utf-8')},
                                 img=IconPath + 'next_page.png', fanart=FANART)
     except BaseException:
-        control.infoDialog(control.lang(32011).encode('utf-8'), NAME, ICON, 5000)
+        _oops_toast('GetTitles')
 
     control.content(int(sys.argv[1]), 'movies')
     control.directory(int(sys.argv[1]))
@@ -987,12 +1003,13 @@ def response_html(url, cachetime):
             html = cache.get(client.request, int(cachetime), url)
 
         if html is None:
+            xbmc.log('%s: response_html: fetch returned None for %s (site unreachable?)' % (NAME, url), xbmc.LOGERROR)
             control.infoDialog(control.lang(32011).encode('utf-8'), NAME, ICON, 5000)
 
         else:
             return html
     except BaseException:
-        control.infoDialog(control.lang(32011).encode('utf-8'), NAME, ICON, 5000)
+        _oops_toast('response_html')
 
 
 def link_tester(item):
