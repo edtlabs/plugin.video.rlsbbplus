@@ -1,3 +1,5 @@
++ [B][COLOR lime]2.2.6[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
+- subtitle cache housekeeping: SRTs older than 7 days are removed at service start and every 6 hours
 + [B][COLOR lime]2.2.5[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
 - site subtitles: the release's own listing "Subtitles" header (sub.rar on nitroflare/rapidgator/uploady, password 'sub') is now pulled via Real-Debrid, extracted with a bundled unrar and the variant matching the playing file is auto-loaded; OpenSubtitles remains the fallback
 + [B][COLOR lime]2.2.4[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]

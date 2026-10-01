@@ -12,6 +12,7 @@
 
 import os
 import re
+import time
 import base64
 import gzip
 import threading
@@ -163,6 +164,37 @@ def _subs_dir():
         except Exception:
             pass
     return d
+
+
+SUBS_MAX_AGE_S = 7 * 24 * 3600   # site SRTs older than 7 days are stale
+CLEANUP_INTERVAL_S = 6 * 3600    # sweep the cache six-hourly
+
+
+def cleanup_subtitles_cache(max_age_s=SUBS_MAX_AGE_S):
+    """Delete files in the subtitle cache older than max_age_s so the folder
+    can never grow unbounded. Returns the number of files removed."""
+    removed = 0
+    try:
+        d = _subs_dir()
+        if not xbmcvfs.exists(d):
+            return 0
+        now = time.time()
+        for name in os.listdir(d):
+            p = os.path.join(d, name)
+            try:
+                if not os.path.isfile(p):
+                    continue
+                if now - os.path.getmtime(p) > max_age_s:
+                    os.remove(p)
+                    removed += 1
+            except OSError:
+                continue
+        if removed:
+            log('subtitle cache cleanup: removed %d file(s) older than %d days'
+                % (removed, max_age_s // 86400))
+    except Exception as e:
+        log('subtitle cache cleanup failed: %s' % e, xbmc.LOGWARNING)
+    return removed
 
 
 def _name_from_url(url):
@@ -379,13 +411,18 @@ class RBBPlayer(xbmc.Player):
 def main():
     _ensure_keymap()
     log('service started (auto-subs: %s)' % (ADDON.getSetting('subtitle.auto') or 'true'))
+    cleanup_subtitles_cache()
     monitor = xbmc.Monitor()
     player = RBBPlayer()
+    last_cleanup = time.time()
     while not monitor.waitForAbort(2):
         try:
             player.poll()
         except Exception as e:
             log('poll error: %s' % e, xbmc.LOGWARNING)
+        if time.time() - last_cleanup > CLEANUP_INTERVAL_S:
+            cleanup_subtitles_cache()
+            last_cleanup = time.time()
     log('service stopped')
 
 
