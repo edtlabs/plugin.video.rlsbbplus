@@ -48,4 +48,11 @@
         <setting id="forceupdate" type="action" label="Force Update" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=forceupdate)" />
         <setting id="trailer_player" type="labelenum" label="Trailer player" values="SmartTube,YouTube addon" default="SmartTube"/>
     </category>
+    <category label="SUBTITLES / AUTOPLAY">
+        <setting type="lsep" label="Auto-Subtitles (OpenSubtitles)" />
+        <setting id="subtitle.auto" type="bool" label="Auto-load best subtitle when playback starts" default="true" />
+        <setting id="subtitle.language" type="labelenum" label="Subtitle language (ISO 639-2 code)" values="eng|hun|ger|fre|spa|ita|pol|rus|dut|por|swe|nor|dan|fin" default="eng" />
+        <setting type="lsep" label="AutoPlay" />
+        <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=autoplay_cancel)" />
+    </category>
 </settings>

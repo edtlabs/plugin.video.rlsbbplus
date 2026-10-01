@@ -606,11 +606,13 @@ def GetLinks(section, url, img, plot):  # Get Links
         if html:
             write_release_cache(url, html)
 
-        # AutoPlay entry: try each source until one plays (stop = skip to next)
+        # AutoPlay entry: try each source until one plays.
+        # is_folder MUST be True: with False Kodi tries to PLAY the plugin url
+        # itself and pops a "Playback failed" error before our code even runs.
         addon.add_directory(
             {'mode': 'autoplay', 'url': url, 'img': img, 'plot': plot},
-            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]'},
-            allfun, img=img, fanart=FANART, is_folder=False)
+            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](press 0 or STOP to cancel)[/COLOR]'},
+            allfun, img=img, fanart=FANART, is_folder=True)
         if not html:
             # neither the feed nor the article page returned anything: say so
             # instead of silently showing an empty list
@@ -1309,6 +1311,10 @@ def collect_sources(html):
             if 'Unknown' in host:
                 continue
             low = link.lower()
+            # internal site links are not sources (they caused 100+ junk
+            # "no resolver" attempts per release in the autoplay loop)
+            if 'rlsbb.' in low or '/post.' in low:
+                continue
             if any(x in low for x in ['.rar.', '.zip.', '.iso.', 'sample', 'zippyshare',
                                       'youtube', 'youtu.be']):
                 continue
@@ -1316,9 +1322,15 @@ def collect_sources(html):
                 continue
             if link in seen:
                 continue
+            # only links a resolver (or a direct video file) can actually handle
+            if not _is_playable(link, host):
+                continue
             seen.add(link)
             sources.append((link, host))
-    return sources
+    # keep the best candidates: 1080p/720p first, unknown next, capped so a
+    # single release can never produce a 100+ source slog again
+    sources = sorted(sources, key=lambda s: (_quality_tier(s[0]),))
+    return sources[:30]
 
 
 AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -1424,28 +1436,71 @@ def register_filespayouts_resolver():
     # (no settings pre-seed needed: the class self-enables via _is_enabled)
 
 
+AUTOPLAY_CANCEL_FILE = os.path.join(control.dataPath, 'autoplay_cancel')
+
+
+def _write_autoplay_cancel():
+    """Create the cancel flag file; a running AutoPlay loop picks it up within
+    ~0.5 s via _autoplay_cancel_check(). Called by the router and the service."""
+    try:
+        import codecs
+        with codecs.open(AUTOPLAY_CANCEL_FILE, 'w', 'utf-8') as f:
+            f.write(str(time.time()))
+        addon.log('AUTOPLAY: cancel flag written')
+    except Exception as e:
+        addon.log('AUTOPLAY cancel flag write failed: %s' % e)
+
+
+def _autoplay_cancel_check(self):
+    """True if the user asked autoplay to stop (0/STOP key, flag file, or a
+    dialog currently on screen)."""
+    if self.cancel_requested:
+        return True
+    try:
+        if xbmc.getCondVisibility('Window.IsModal(DialogConfirm.xml) | '
+                                  'Window.IsModal(DialogSelect.xml) | '
+                                  'Window.IsModal(DialogOK.xml) | '
+                                  'Window.IsModal(DialogYesNo.xml)'):
+            return True
+    except Exception:
+        pass
+    try:
+        if os.path.exists(AUTOPLAY_CANCEL_FILE):
+            try:
+                os.remove(AUTOPLAY_CANCEL_FILE)
+            except OSError:
+                pass
+            return True
+    except Exception:
+        pass
+    return False
+
+
 class AutoPlayPlayer(xbmc.Player):
-    """Tracks playback state for the autoplay loop."""
+    """Tracks playback state for the autoplay loop.
+
+    Cancel semantics (fixed 2026-10-01):
+    - STOPPING playback is ALWAYS a cancel of autoplay (stop = stop, not
+      "skip to next source"). This is what made autoplay impossible to stop
+      within the first 2 minutes before.
+    - The '0' key (mapped in the self-installing keymap) also cancels, even
+      while nothing is playing or sources are still being resolved.
+    """
 
     def __init__(self):
         xbmc.Player.__init__(self)
         self.av_started = False
         self.stopped = False
         self.ended = False
-        self.stop_events = []
         self.cancel_requested = False
 
     def onAVStarted(self):
         self.av_started = True
 
     def onPlayBackStopped(self):
+        # any stop of an autoplay-started stream = user wants out
         self.stopped = True
-        now = time.time()
-        self.stop_events = [t for t in self.stop_events if now - t < 3]
-        # two stops within 1.5s = user wants autoplay to quit entirely
-        if self.stop_events and now - self.stop_events[-1] < 1.5:
-            self.cancel_requested = True
-        self.stop_events.append(now)
+        self.cancel_requested = True
 
     def onPlayBackEnded(self):
         self.stopped = True
@@ -1484,6 +1539,12 @@ def AutoPlay(url, img=None, plot=''):
 
     monitor = xbmc.Monitor()
     player = AutoPlayPlayer()
+    # flag file lets the keymap / other processes cancel a running loop
+    try:
+        if os.path.exists(AUTOPLAY_CANCEL_FILE):
+            os.remove(AUTOPLAY_CANCEL_FILE)
+    except OSError:
+        pass
     progress = xbmcgui.DialogProgressBG()
     progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
     try:
@@ -1499,7 +1560,7 @@ def AutoPlay(url, img=None, plot=''):
         addon.log('AUTOPLAY: %d sources for %s' % (total, url))
         fast_skips = 0
         for idx, (link, host) in enumerate(sources):
-            if monitor.abortRequested() or player.cancel_requested:
+            if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
             label = link.rstrip('/').split('/')[-1].replace('.html', '')
             tier = _quality_tier(link)
@@ -1525,8 +1586,8 @@ def AutoPlay(url, img=None, plot=''):
             except Exception as e:
                 addon.log('AUTOPLAY resolve failed %s: %s' % (link, e))
                 continue
-            if not direct or monitor.abortRequested() or player.cancel_requested:
-                continue
+            if not direct or monitor.abortRequested() or _autoplay_cancel_check(player):
+                break
             if player.isPlaying():
                 break  # user started something else; leave it alone
 
@@ -1545,7 +1606,7 @@ def AutoPlay(url, img=None, plot=''):
             while time.time() < deadline:
                 if player.av_started or player.stopped:
                     break
-                if monitor.abortRequested() or player.cancel_requested:
+                if monitor.abortRequested() or _autoplay_cancel_check(player):
                     break
                 monitor.waitForAbort(0.5)
 
@@ -1558,27 +1619,28 @@ def AutoPlay(url, img=None, plot=''):
                 addon.log('AUTOPLAY never started: %s' % link)
                 continue  # skip to next source
 
-            # playing: watch until it stops (user stop = skip, end = done)
-            started_at = time.time()
+            # playing: watch until it stops (any stop = cancel autoplay)
             while not player.stopped:
-                if monitor.abortRequested() or player.cancel_requested:
+                if monitor.abortRequested() or _autoplay_cancel_check(player):
                     break
                 monitor.waitForAbort(0.5)
-            watched = time.time() - started_at
 
-            if player.ended or monitor.abortRequested() or player.cancel_requested:
-                break  # finished watching or autoplay cancelled
-            if watched > 120:
-                break  # user watched it, then stopped: they are done
-            fast_skips += 1
-            if fast_skips >= 5:
-                addon.log('AUTOPLAY: 5 consecutive skips, stopping')
-                break
-            addon.log('AUTOPLAY user skipped after %ds: %s' % (int(watched), link))
+            if player.ended and not player.cancel_requested:
+                break  # file finished naturally: done
+            # user stopped playback (or pressed 0): autoplay is over
+            try:
+                if player.isPlaying():
+                    player.stop()
+            except Exception:
+                pass
+            break
 
         progress.close()
         if not monitor.abortRequested():
-            control.infoDialog('AutoPlay finished', NAME, ICON, 3000)
+            if _autoplay_cancel_check(player):
+                control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] cancelled', NAME, ICON, 3000)
+            else:
+                control.infoDialog('AutoPlay finished', NAME, ICON, 3000)
     except BaseException:
         try:
             progress.close()
@@ -1842,6 +1904,13 @@ elif mode == 'play_trailer':
     resolve_trailer(_tn, _ty, _tk)
 elif mode == 'autoplay':
     AutoPlay(url, img, plot)
+elif mode == 'autoplay_cancel':
+    _write_autoplay_cancel()
+    try:
+        xbmc.Player().stop()
+    except Exception:
+        pass
+    control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopping...', NAME, ICON, 2000)
 elif mode == 'PlayVideo':
     metadata_json = addon.queries.get('metadata', None)
     try:
