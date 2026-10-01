@@ -49,9 +49,11 @@
         <setting id="trailer_player" type="labelenum" label="Trailer player" values="SmartTube,YouTube addon" default="SmartTube"/>
     </category>
     <category label="SUBTITLES / AUTOPLAY">
-        <setting type="lsep" label="Auto-Subtitles (OpenSubtitles)" />
+        <setting type="lsep" label="Auto-Subtitles" />
         <setting id="subtitle.auto" type="bool" label="Auto-load best subtitle when playback starts" default="true" />
-        <setting id="subtitle.language" type="labelenum" label="Subtitle language (ISO 639-2 code)" values="eng|hun|ger|fre|spa|ita|pol|rus|dut|por|swe|nor|dan|fin" default="eng" />
+        <setting id="subtitle.site" type="bool" label="Prefer the release's own site subtitle (sub.rar from listing)" default="true" />
+        <setting id="subtitle.language" type="labelenum" label="OpenSubtitles language (ISO 639-2 code)" values="eng|hun|ger|fre|spa|ita|pol|rus|dut|por|swe|nor|dan|fin" default="eng" />
+        <setting id="subtitle.sitesubs" type="action" label="Load site subtitle for playing video now" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=sitesubs)" />
         <setting type="lsep" label="AutoPlay" />
         <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=autoplay_cancel)" />
     </category>

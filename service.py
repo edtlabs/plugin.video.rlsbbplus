@@ -204,6 +204,27 @@ def auto_subtitles(player, url, tag):
         except Exception:
             pass
 
+    # 0) exact-match subtitle from the release's own site listing (the
+    #    "Subtitles" link in the release header -> sub.rar with per-variant
+    #    SRTs). Most accurate when present; falls back to OpenSubtitles.
+    if url.startswith(('http://', 'https://')) and (
+            ADDON.getSetting('subtitle.site') or 'true') == 'true':
+        try:
+            from resources.lib.modules import sitesubs
+            fname = url.split('?')[0].rstrip('/').split('/')[-1]
+            pick = sitesubs.auto_attach(
+                url, fname, cache_dir=os.path.join(DATA_PATH, 'release-cache'))
+            if pick:
+                player.setSubtitles(pick)
+                xbmcgui.Dialog().notification(
+                    NAME, 'Site subtitle: %s' % os.path.basename(pick)[:44],
+                    xbmcgui.NOTIFICATION_INFO, 4000)
+                log('site subtitle loaded: %s' % os.path.basename(pick))
+                return
+            log('no site subtitle for this release; trying OpenSubtitles')
+        except Exception as e:
+            log('site subtitle chain error: %s' % e, xbmc.LOGWARNING)
+
     os_api = OpenSubs()
     if not os_api.login():
         user, pw = _get_creds()

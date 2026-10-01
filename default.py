@@ -1911,6 +1911,30 @@ elif mode == 'autoplay_cancel':
     except Exception:
         pass
     control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopping...', NAME, ICON, 2000)
+elif mode == 'sitesubs':
+    # attach the release's own site subtitle to whatever is playing now
+    try:
+        p = xbmc.Player()
+        if not p.isPlayingVideo():
+            control.infoDialog('[COLOR red]Nothing is playing[/COLOR]', NAME, ICON, 3000)
+        else:
+            from resources.lib.modules import sitesubs
+            url = ''
+            try:
+                url = p.getPlayingFile()
+            except Exception:
+                pass
+            fname = url.split('?')[0].rstrip('/').split('/')[-1] if url else (title or '')
+            pick = sitesubs.auto_attach(
+                url, fname,
+                cache_dir=os.path.join(control.dataPath, 'release-cache'))
+            if pick:
+                p.setSubtitles(pick)
+                control.infoDialog('[COLOR lime]Site subtitle:[/COLOR] %s' % os.path.basename(pick), NAME, ICON, 5000)
+            else:
+                control.infoDialog('[COLOR gold]No site subtitle found for this release[/COLOR]', NAME, ICON, 4000)
+    except Exception as e:
+        control.infoDialog('[COLOR red]Site subtitle failed: %s[/COLOR]' % e, NAME, ICON, 4000)
 elif mode == 'PlayVideo':
     metadata_json = addon.queries.get('metadata', None)
     try:

@@ -1,3 +1,5 @@
++ [B][COLOR lime]2.2.5[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
+- site subtitles: the release's own listing "Subtitles" header (sub.rar on nitroflare/rapidgator/uploady, password 'sub') is now pulled via Real-Debrid, extracted with a bundled unrar and the variant matching the playing file is auto-loaded; OpenSubtitles remains the fallback
 + [B][COLOR lime]2.2.4[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
 - auto-subtitles: background service loads the best OpenSubtitles match when playback starts
 - AutoPlay: "Playback failed" popup on click fixed (menu entry was wrongly marked as playable media)
