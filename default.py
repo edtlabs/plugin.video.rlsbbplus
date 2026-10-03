@@ -1443,6 +1443,8 @@ def register_filespayouts_resolver():
 
 
 AUTOPLAY_CANCEL_FILE = os.path.join(control.dataPath, 'autoplay_cancel')
+# touched while AutoPlay drives playback, so the service can stay out of it
+AUTOPLAY_ACTIVE_FILE = os.path.join(control.dataPath, 'autoplay_active')
 
 
 def _write_autoplay_cancel():
@@ -1734,6 +1736,14 @@ def AutoPlay(url, img=None, plot=''):
     progress = xbmcgui.DialogProgressBG()
     progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
     cancelled = False
+    # marker for the background service: while it exists, AutoPlay is driving
+    # playback, so the service keeps its hands off (no resume prompt, no
+    # replay guard). Removed in the finally below.
+    try:
+        with open(AUTOPLAY_ACTIVE_FILE, 'w') as fh:
+            fh.write(str(time.time()))
+    except OSError:
+        pass
     try:
         # Source-list fetch, fastest route first:
         #  1. the same 48 h on-disk cache the release browser writes -> instant
@@ -1873,6 +1883,15 @@ def AutoPlay(url, img=None, plot=''):
                 monitor.waitForAbort(0.5)
 
             if player.ended and not player.cancel_requested:
+                # A finished file must STAY finished. Without this explicit
+                # stop, Kodi hands control back to the playlist - which during
+                # an AutoPlay run holds only the AUTOPLAY entry - and starts
+                # the very same release again ("the video replays when it ends").
+                try:
+                    if player.isPlaying():
+                        player.stop()
+                except Exception:
+                    pass
                 break  # file finished naturally: done
             # user stopped playback (or pressed 0): autoplay is over
             try:
@@ -1900,6 +1919,11 @@ def AutoPlay(url, img=None, plot=''):
         try:
             progress.close()
         except BaseException:
+            pass
+        try:
+            if os.path.exists(AUTOPLAY_ACTIVE_FILE):
+                os.remove(AUTOPLAY_ACTIVE_FILE)
+        except OSError:
             pass
 
 

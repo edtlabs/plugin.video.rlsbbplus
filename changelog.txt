@@ -1,3 +1,8 @@
++ [B][COLOR lime]2.2.13[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- a video that reaches its end now stops instead of replaying: AutoPlay stops playback explicitly on a natural end, and the service stops the same file if it restarts within 20 s (which is what happened when Kodi handed control back to the lone AUTOPLAY playlist entry)
+- new Yes/No "Playback stopped - resume from HH:MM:SS?" prompt when a video stops early (more than 2 minutes from the end, at least 1 minute in); answering Yes reopens the file at that exact position
+- the prompt stays out of the way during AutoPlay, while something else is playing, or while any Kodi dialog is open, and never repeats itself for the same file/position
+- two new settings: "Stop instead of replaying when a video ends" and "Ask Yes/No to resume when a video stops early"
 + [B][COLOR lime]2.2.12[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - AutoPlay source memory: the host that really delivered playback for a release is remembered and tried first next time, instead of re-walking the same dead links and paying a resolve timeout on each
 - hosts that fail 3 times for a release (Real-Debrid 451 "not cached", dead host, resolver hang) are pushed to the back of the queue and the favourite is dropped if it turns bad

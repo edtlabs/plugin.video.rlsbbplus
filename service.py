@@ -329,6 +329,116 @@ def auto_subtitles(player, url, tag):
 
 
 # ---------------------------------------------------------------------------
+# End-of-playback handling: stop instead of replay, and offer to resume
+# ---------------------------------------------------------------------------
+
+AUTOPLAY_ACTIVE_FILE = os.path.join(DATA_PATH, 'autoplay_active')
+
+RESUME_MIN_ELAPSED = 60        # s - below this there is nothing worth resuming
+RESUME_MIN_REMAINING = 120     # s - must be this far from the end to count as
+                               #     "stopped prematurely" rather than finished
+REPLAY_GUARD_WINDOW = 20       # s - same file restarting this soon = a replay
+RESUME_PROMPT_TIMEOUT = 30     # s - the yes/no dialog closes itself
+
+
+def _hhmmss(seconds):
+    try:
+        seconds = int(max(0, seconds))
+    except Exception:
+        return '?'
+    return '%d:%02d:%02d' % (seconds // 3600, (seconds % 3600) // 60, seconds % 60)
+
+
+def _autoplay_owns_playback():
+    """True while the plugin's AutoPlay loop is driving playback."""
+    try:
+        return os.path.exists(AUTOPLAY_ACTIVE_FILE)
+    except Exception:
+        return False
+
+
+def _something_is_playing():
+    try:
+        return xbmc.Player().isPlayingVideo()
+    except Exception:
+        return False
+
+
+def _modal_dialog_open():
+    try:
+        return bool(xbmc.getCondVisibility(
+            'Window.IsModal(DialogConfirm.xml) | Window.IsModal(DialogYesNo.xml)'
+            ' | Window.IsModal(DialogSelect.xml) | Window.IsModal(DialogOK.xml)'
+            ' | Window.IsModal(DialogBusy.xml) | Window.IsModal(DialogProgress.xml)'))
+    except Exception:
+        return False
+
+
+def resume_playback(item):
+    """Restart the interrupted file at the position it stopped at."""
+    path, elapsed, title = item
+    monitor = xbmc.Monitor()
+    player = xbmc.Player()
+    liz = xbmcgui.ListItem(label=title or 'Resume')
+    # Kodi honours ResumeTime when it opens the item; the explicit seek below
+    # is the belt to that pair of braces, since http streams sometimes ignore it
+    liz.setProperty('ResumeTime', str(int(elapsed)))
+    log('resuming %s at %s' % (os.path.basename(path), _hhmmss(elapsed)))
+    try:
+        player.play(path, liz)
+    except Exception as e:
+        log('resume play failed: %s' % e, xbmc.LOGWARNING)
+        return
+    deadline = time.time() + 20
+    while time.time() < deadline and not player.isPlayingVideo():
+        if monitor.waitForAbort(0.5):
+            return
+    if player.isPlayingVideo():
+        try:
+            player.seekTime(elapsed)
+        except Exception:
+            pass
+
+
+def offer_resume(item, already_asked):
+    """Yes/no dialog after a premature stop. Returns True when resumed.
+
+    All the rules for "was this premature, and should we even ask?" live here
+    so there is a single place that decides, not a caller.
+    """
+    path, elapsed, total, title = item
+    if (ADDON.getSetting('resume.prompt') or 'true') != 'true':
+        return False
+    if not path or total is None or total <= 0:
+        return False
+    # barely started, or close enough to the end that this was a normal finish
+    if elapsed < RESUME_MIN_ELAPSED or (total - elapsed) < RESUME_MIN_REMAINING:
+        return False
+    if already_asked(item):
+        return False
+    if _autoplay_owns_playback() or _something_is_playing() or _modal_dialog_open():
+        return False
+    remaining = (total or 0) - elapsed
+    log('premature stop at %s of %s (%s left) - offering resume: %s'
+        % (_hhmmss(elapsed), _hhmmss(total), _hhmmss(remaining), title))
+    try:
+        answer = xbmcgui.Dialog().yesno(
+            'Playback stopped',
+            title or 'Resume playback?',
+            'Stopped at %s of %s (%s left). Resume from here?'
+            % (_hhmmss(elapsed), _hhmmss(total), _hhmmss(remaining)),
+            nolabel='No', yeslabel='Yes', autoclose=RESUME_PROMPT_TIMEOUT)
+    except Exception as e:
+        log('resume dialog failed: %s' % e, xbmc.LOGWARNING)
+        return False
+    if not answer:
+        log('resume declined')
+        return False
+    resume_playback((path, elapsed, title))
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Player monitor
 # ---------------------------------------------------------------------------
 
@@ -344,6 +454,65 @@ class RBBPlayer(xbmc.Player):
         xbmc.Player.__init__(self)
         self.handled = set()
         self._poll_key = None
+        self._position = 0.0      # last known playback position, seconds
+        self._total = 0.0
+        self._path = ''
+        self._title = ''
+        self._ended_at = 0.0      # when playback ended naturally
+        self._asked = set()       # (path, position) pairs already offered
+        self.pending_resume = None
+
+    # -- position tracking --------------------------------------------------
+    def sample_position(self):
+        """Remember where we are, so a stop can be judged after the fact."""
+        try:
+            if not self.isPlayingVideo():
+                return
+            self._position = float(self.getTime() or 0.0)
+            self._total = float(self.getTotalTime() or 0.0)
+            self._path = self.getPlayingFile() or ''
+            try:
+                tag = self.getVideoInfoTag()
+                self._title = tag.getTitle() or ''
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _queue_resume(self):
+        """After a stop that was NOT a natural end, queue a resume offer.
+
+        Only sanity-checks here; offer_resume() owns the real rules.
+        """
+        path, elapsed, total = self._path, self._position, self._total
+        if not path or total <= 0:
+            return
+        self.pending_resume = (path, elapsed, total, self._title or os.path.basename(path))
+
+    def _replay_guard(self):
+        """Stop the same file from silently starting again right after it ended.
+
+        An AutoPlay run leaves the playlist holding only the AUTOPLAY entry, and
+        Kodi can hand control back to it when a stream finishes, which replays
+        the very same release. This catches that whatever caused it.
+        """
+        if (ADDON.getSetting('replay.guard') or 'true') != 'true':
+            return
+        if not self._ended_at or (time.time() - self._ended_at) > REPLAY_GUARD_WINDOW:
+            return
+        try:
+            if not self.isPlayingVideo():
+                return
+            if self.getPlayingFile() != self._path:
+                return
+            if float(self.getTime() or 0.0) > 30:
+                return  # this is a genuine restart elsewhere, not a replay
+            log('replay guard: %s restarted right after ending - stopping it'
+                % os.path.basename(self._path), xbmc.LOGWARNING)
+            self._ended_at = 0.0
+            self.stop()
+        except Exception:
+            pass
 
     def _maybe_autoload(self):
         if (ADDON.getSetting('subtitle.auto') or 'true') != 'true':
@@ -376,6 +545,8 @@ class RBBPlayer(xbmc.Player):
     # -- callbacks ---------------------------------------------------------
     def onAVStarted(self):
         try:
+            self._ended_at = 0.0
+            self.sample_position()
             self._maybe_autoload()
         except Exception as e:
             log('onAVStarted error: %s' % e, xbmc.LOGWARNING)
@@ -383,15 +554,32 @@ class RBBPlayer(xbmc.Player):
     def onPlayBackStarted(self):
         # some builds never deliver onAVStarted for http streams
         try:
+            self._ended_at = 0.0
+            self.sample_position()
             self._maybe_autoload()
         except Exception as e:
             log('onPlayBackStarted error: %s' % e, xbmc.LOGWARNING)
 
     def onPlayBackStopped(self):
         self.handled.clear()
+        self._replay_guard()
+        try:
+            self._queue_resume()
+        except Exception as e:
+            log('resume queue error: %s' % e, xbmc.LOGWARNING)
 
     def onPlayBackEnded(self):
         self.handled.clear()
+        # natural end: remember when, so a same-file restart is catchable
+        self._ended_at = time.time()
+        self.pending_resume = None
+
+    def onPlayBackError(self):
+        self.handled.clear()
+        try:
+            self._queue_resume()
+        except Exception as e:
+            log('resume queue error: %s' % e, xbmc.LOGWARNING)
 
     # -- poll fallback (called from main loop every 2 s) --------------------
     def poll(self):
@@ -402,7 +590,37 @@ class RBBPlayer(xbmc.Player):
             f = self.getPlayingFile()
             if f != self._poll_key:
                 self._poll_key = f
+                self.sample_position()
                 self._maybe_autoload()
+            else:
+                self.sample_position()
+            self._replay_guard()
+        except Exception:
+            pass
+
+    def present_resume(self):
+        """Show a queued resume prompt from the main loop (not a callback)."""
+        item = self.pending_resume
+        if not item:
+            return
+        self.pending_resume = None
+        path, elapsed = item[0], item[1]
+
+        def already_asked(other):
+            try:
+                return (other[0], int(other[1] / 30)) in self._asked
+            except Exception:
+                return True
+
+        try:
+            if offer_resume(item, already_asked):
+                return
+        except Exception as e:
+            log('resume prompt error: %s' % e, xbmc.LOGWARNING)
+        try:
+            self._asked.add((path, int(elapsed / 30)))
+            if len(self._asked) > 50:
+                self._asked = set(list(self._asked)[-25:])
         except Exception:
             pass
 
@@ -411,6 +629,9 @@ class RBBPlayer(xbmc.Player):
 def main():
     _ensure_keymap()
     log('service started (auto-subs: %s)' % (ADDON.getSetting('subtitle.auto') or 'true'))
+    log('end-of-playback: stop-not-replay=%s, resume-prompt=%s'
+        % (ADDON.getSetting('replay.guard') or 'true',
+           ADDON.getSetting('resume.prompt') or 'true'))
     cleanup_subtitles_cache()
     monitor = xbmc.Monitor()
     player = RBBPlayer()
@@ -420,6 +641,10 @@ def main():
             player.poll()
         except Exception as e:
             log('poll error: %s' % e, xbmc.LOGWARNING)
+        try:
+            player.present_resume()
+        except Exception as e:
+            log('present_resume error: %s' % e, xbmc.LOGWARNING)
         if time.time() - last_cleanup > CLEANUP_INTERVAL_S:
             cleanup_subtitles_cache()
             last_cleanup = time.time()

@@ -54,6 +54,9 @@
         <setting id="subtitle.site" type="bool" label="Prefer the release's own site subtitle (sub.rar from listing)" default="true" />
         <setting id="subtitle.language" type="labelenum" label="OpenSubtitles language (ISO 639-2 code)" values="eng|hun|ger|fre|spa|ita|pol|rus|dut|por|swe|nor|dan|fin" default="eng" />
         <setting id="subtitle.sitesubs" type="action" label="Load site subtitle for playing video now" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=sitesubs)" />
+        <setting type="lsep" label="Playback end / resume" />
+        <setting id="replay.guard" type="bool" label="Stop instead of replaying when a video ends" default="true" />
+        <setting id="resume.prompt" type="bool" label="Ask Yes/No to resume when a video stops early" default="true" />
         <setting type="lsep" label="AutoPlay" />
         <setting id="autoplay.memory" type="bool" label="Remember which source worked last time and try it first" default="true" />
         <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=autoplay_cancel)" />

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.releaseBB" version="2.2.12" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
+<addon id="plugin.video.releaseBB" version="2.2.13" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,10 @@
     <twitter>https://twitter.com/bugatsinho</twitter>
     <repo>https://bugatsinho.github.io/repo/</repo>
     <email>bugatsinho@protonmail.com</email>
-    <news>+ [B][COLOR lime]2.2.12[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.2.13[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- a finished video now STOPS: AutoPlay stops playback explicitly when a file ends naturally, and a background guard stops the same file from silently starting over again
+- new: when a video stops early (error, dropped stream) a Yes/No dialog offers to resume from the exact position it stopped at
++ [B][COLOR lime]2.2.12[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - AutoPlay remembers which source host actually worked for each release and tries it first next time; hosts that keep failing (Real-Debrid "not cached" / dead) sink to the back of the queue. This removes the repeated 25 s waits on links that can never play
 + [B][COLOR lime]2.2.11[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - AutoPlay: much faster source fetching - the RSS feed and the article page are now fetched in parallel instead of one after the other, and the result is stored in the same 48 h cache the browser uses, so repeat AutoPlays start instantly
