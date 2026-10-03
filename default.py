@@ -1547,12 +1547,37 @@ def AutoPlay(url, img=None, plot=''):
         pass
     progress = xbmcgui.DialogProgressBG()
     progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
+    cancelled = False
     try:
-        html = links_from_feed(url) or cloudflare_mode(url)
-        raw = collect_sources(html)
+        # Fetch the listing page in a worker thread so the 0/STOP cancel key
+        # is honored DURING the (potentially slow) fetch phase. Previously the
+        # fetch was blocking and the cancel flag was only checked afterwards,
+        # which left the 'Fetching sources...' progress dialog stuck on screen
+        # for minutes after a cancel.
+        fetch_box = []
+
+        def _fetch_worker():
+            try:
+                fetch_box.append(links_from_feed(url) or cloudflare_mode(url))
+            except BaseException as e:
+                addon.log('AUTOPLAY fetch worker error: %s' % e)
+
+        fetch_thread = threading.Thread(target=_fetch_worker)
+        fetch_thread.daemon = True
+        fetch_thread.start()
+        dots = 0
+        while fetch_thread.is_alive():
+            if monitor.abortRequested() or _autoplay_cancel_check(player):
+                cancelled = True
+                break
+            dots = (dots % 3) + 1
+            progress.update(0, message='Fetching sources' + '.' * dots)
+            monitor.waitForAbort(0.5)
+        html = fetch_box[0] if (fetch_box and not cancelled) else None
+        raw = collect_sources(html) if html else []
         if not raw:
-            progress.close()
-            control.infoDialog('[COLOR red]No sources found[/COLOR]', NAME, ICON, 4000)
+            if not cancelled:
+                control.infoDialog('[COLOR red]No sources found[/COLOR]', NAME, ICON, 4000)
             return
         order = sorted(range(len(raw)), key=lambda i: (_quality_tier(raw[i][0]), i))
         sources = [raw[i] for i in order]
@@ -1635,18 +1660,19 @@ def AutoPlay(url, img=None, plot=''):
                 pass
             break
 
-        progress.close()
         if not monitor.abortRequested():
-            if _autoplay_cancel_check(player):
+            if cancelled or _autoplay_cancel_check(player):
                 control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] cancelled', NAME, ICON, 3000)
             else:
                 control.infoDialog('AutoPlay finished', NAME, ICON, 3000)
     except BaseException:
+        control.infoDialog('[COLOR red]AutoPlay failed[/COLOR]', NAME, ICON, 4000)
+    finally:
+        # always tear the progress dialog down, whatever happened
         try:
             progress.close()
-        except:
+        except BaseException:
             pass
-        control.infoDialog('[COLOR red]AutoPlay failed[/COLOR]', NAME, ICON, 4000)
 
 
 def get_size(text):

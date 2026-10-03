@@ -1,3 +1,5 @@
++ [B][COLOR lime]2.2.7[/B][/COLOR] [COLOR gold](02-10-2026)[/COLOR]
+- AutoPlay: pressing 0 / STOP during the "Fetching sources..." phase now cancels immediately - the progress dialog no longer stays stuck on screen (fetch runs in a worker thread and the dialog is always closed)
 + [B][COLOR lime]2.2.6[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
 - subtitle cache housekeeping: SRTs older than 7 days are removed at service start and every 6 hours
 + [B][COLOR lime]2.2.5[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
