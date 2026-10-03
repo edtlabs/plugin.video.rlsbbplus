@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.2.12[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- AutoPlay source memory: the host that really delivered playback for a release is remembered and tried first next time, instead of re-walking the same dead links and paying a resolve timeout on each
+- hosts that fail 3 times for a release (Real-Debrid 451 "not cached", dead host, resolver hang) are pushed to the back of the queue and the favourite is dropped if it turns bad
+- stored per release in userdata (source_memory.json, 200 releases, oldest evicted); can be switched off with the new "Remember which source worked" setting
 + [B][COLOR lime]2.2.11[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - AutoPlay: much faster source fetching - the RSS feed and the article page are fetched in parallel (first usable result wins, feed still preferred) instead of strictly one after the other
 - AutoPlay: reuses the 48 h on-disk release cache the browser writes, and stores its own result there, so the second AutoPlay of a release starts instantly

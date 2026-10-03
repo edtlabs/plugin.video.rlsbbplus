@@ -1499,6 +1499,114 @@ RESOLVE_TIMEOUT = 25
 # list is dead and grinding the remainder only wastes minutes.
 DEAD_STREAK_LIMIT = 4
 
+# --------------------------------------------------------------------------
+# Source memory: which host actually delivered playback for a given release.
+#
+# Release pages list the same 10 links across ~4 hosts, always in the same
+# order, but only one or two of them can play here (the rest are Real-Debrid
+# 451 "not cached" or plain dead). Without memory every AutoPlay re-walks the
+# same dead links from the top, burning a 25 s resolve timeout each - that is
+# most of the wait the user perceives as "slow". So: the host that really
+# played last time goes first, and hosts that keep failing sink to the back.
+SOURCE_MEMORY_FILE = os.path.join(control.dataPath, 'source_memory.json')
+SOURCE_MEMORY_MAX = 200          # releases tracked (oldest evicted first)
+SOURCE_MEMORY_FAIL_LIMIT = 3     # failures before a host is considered dead
+
+
+def _release_key(url):
+    """Stable per-release key: 'http://rlsbb.in/some-release.html' ->
+    'some-release', so the same release maps to the same memory regardless of
+    http/https or a trailing slash."""
+    try:
+        path = urlparse(url).path.strip('/').split('?')[0]
+        key = path.rsplit('/', 1)[-1].rsplit('.', 1)[0].strip().lower()
+        return key or url
+    except BaseException:
+        return url
+
+
+def load_source_memory():
+    """All remembered release -> host data, or {} when absent/corrupt."""
+    try:
+        with open(SOURCE_MEMORY_FILE, 'r') as fh:
+            data = json.loads(fh.read())
+        return data if isinstance(data, dict) else {}
+    except BaseException:
+        return {}
+
+
+def save_source_memory(memory):
+    """Persist atomically (tmp + rename), evicting the least recently used."""
+    try:
+        folder = os.path.dirname(SOURCE_MEMORY_FILE)
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder)
+        if len(memory) > SOURCE_MEMORY_MAX:
+            memory = dict(sorted(memory.items(),
+                                 key=lambda kv: kv[1].get('ts', 0),
+                                 reverse=True)[:SOURCE_MEMORY_MAX])
+        tmp = SOURCE_MEMORY_FILE + '.tmp'
+        with open(tmp, 'w') as fh:
+            fh.write(json.dumps(memory))
+        os.rename(tmp, SOURCE_MEMORY_FILE)
+    except BaseException as e:
+        addon.log('AUTOPLAY: source memory save failed: %s' % e)
+
+
+def note_source_result(url, host, ok):
+    """Record that `host` did (or did not) work for this release."""
+    try:
+        if control.setting('autoplay.memory') == 'false':
+            return
+        memory = load_source_memory()
+        key = _release_key(url)
+        entry = memory.get(key) or {}
+        fails = entry.get('fails') or {}
+        if ok:
+            entry['host'] = host
+            entry['ts'] = int(time.time())
+            fails.pop(host, None)
+        else:
+            fails[host] = fails.get(host, 0) + 1
+            # the favourite went bad too many times: stop putting it first
+            if entry.get('host') == host and fails[host] >= SOURCE_MEMORY_FAIL_LIMIT:
+                entry.pop('host', None)
+                addon.log('AUTOPLAY: forgetting favourite host %s for %s' % (host, key))
+        entry['fails'] = fails
+        memory[key] = entry
+        save_source_memory(memory)
+    except BaseException as e:
+        addon.log('AUTOPLAY: source memory update failed: %s' % e)
+
+
+def order_sources_by_memory(url, sources):
+    """Reorder (link, host) tuples: remembered winner first, dead hosts last,
+    everything else keeps the quality order AutoPlay already had."""
+    try:
+        if control.setting('autoplay.memory') == 'false':
+            return sources
+        entry = load_source_memory().get(_release_key(url)) or {}
+        best = entry.get('host')
+        fails = entry.get('fails') or {}
+        if not best and not fails:
+            return sources
+
+        def rank(item):
+            link, host = item
+            if host == best:
+                return (0, _quality_tier(link))
+            if fails.get(host, 0) >= SOURCE_MEMORY_FAIL_LIMIT:
+                return (2, _quality_tier(link))
+            return (1, _quality_tier(link))
+
+        ordered = sorted(sources, key=rank)
+        if ordered and sources and ordered[0] != sources[0]:
+            addon.log('AUTOPLAY: memory order for %s -> %s'
+                      % (_release_key(url), [h for _l, h in ordered[:4]]))
+        return ordered
+    except BaseException:
+        return sources
+
 
 def _classify_resolve_error(exc):
     """Map a resolver exception onto a verdict.
@@ -1686,6 +1794,8 @@ def AutoPlay(url, img=None, plot=''):
             return
         order = sorted(range(len(raw)), key=lambda i: (_quality_tier(raw[i][0]), i))
         sources = [raw[i] for i in order]
+        # the host that really played last time goes first (see SOURCE_MEMORY)
+        sources = order_sources_by_memory(url, sources)
         total = len(sources)
         addon.log('AUTOPLAY: %d sources for %s' % (total, url))
         fast_skips = 0
@@ -1710,6 +1820,7 @@ def AutoPlay(url, img=None, plot=''):
                     dead_streak = 0
                 addon.log('AUTOPLAY resolve failed [%s] %s: %s' % (verdict, link, err))
             if not direct:
+                note_source_result(url, host, False)
                 if dead_streak >= DEAD_STREAK_LIMIT:
                     addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
                               % (dead_streak, total - idx - 1))
@@ -1752,6 +1863,8 @@ def AutoPlay(url, img=None, plot=''):
                 continue  # skip to next source
 
             played = True
+            # this host really delivered playback: remember it for next time
+            note_source_result(url, host, True)
 
             # playing: watch until it stops (any stop = cancel autoplay)
             while not player.stopped:
