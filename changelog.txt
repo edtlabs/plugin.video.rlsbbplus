@@ -1,3 +1,10 @@
++ [B][COLOR lime]2.2.9[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- AutoPlay: FIXED "it doesn't fetch anything" - the AUTOPLAY entry was a *folder*, so Kodi invoked the plugin as a directory; refreshing that container aborted the still-running loop (monitor.abortRequested()) and it died before scraping a single source. The entry is now a proper action item (is_folder=False, no IsPlayable) and the loop no longer touches the container
+- AutoPlay: cancel (key 0) and the progress dialog are reliable again; the wedged resolver is now capped at 25 s
++ [B][COLOR lime]2.2.8[/B][/COLOR] [COLOR gold](02-10-2026)[/COLOR]
+- AutoPlay: FIXED the wedge that froze the plugin on one source - a resolver that hung without raising (seen with uploady.io) blocked the main thread forever, so the progress dialog stayed stuck and the 0/STOP key did nothing. Every resolve now runs under a 25 s hard timeout and the hung resolver is abandoned
+- AutoPlay: give up after 4 consecutive dead sources instead of grinding the whole list (Real-Debrid 451 "infringing_file" = file not cached, or a dead host cannot play here)
+- AutoPlay: say "no playable source found" instead of the misleading "AutoPlay finished" when every source failed and nothing played
 + [B][COLOR lime]2.2.7[/B][/COLOR] [COLOR gold](02-10-2026)[/COLOR]
 - AutoPlay: pressing 0 / STOP during the "Fetching sources..." phase now cancels immediately - the progress dialog no longer stays stuck on screen (fetch runs in a worker thread and the dialog is always closed)
 + [B][COLOR lime]2.2.6[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]

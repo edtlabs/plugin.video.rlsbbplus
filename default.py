@@ -607,12 +607,19 @@ def GetLinks(section, url, img, plot):  # Get Links
             write_release_cache(url, html)
 
         # AutoPlay entry: try each source until one plays.
-        # is_folder MUST be True: with False Kodi tries to PLAY the plugin url
-        # itself and pops a "Playback failed" error before our code even runs.
+        # is_folder MUST be False and IsPlayable must stay unset: this has to
+        # be an *action* invocation (RunPlugin-style).
+        # - is_folder=True made Kodi invoke us as a directory, and because the
+        #   loop runs inside that same invocation, Kodi's container refresh
+        #   (CGUIMediaWindow re-activating window 10025) called
+        #   monitor.abortRequested() and tore the loop down before it fetched
+        #   anything. That is why AutoPlay "did not fetch".
+        # - IsPlayable=true made Kodi try to PLAY the plugin url and pop
+        #   "Playback failed" before our code ran.
         addon.add_directory(
             {'mode': 'autoplay', 'url': url, 'img': img, 'plot': plot},
             {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](press 0 or STOP to cancel)[/COLOR]'},
-            allfun, img=img, fanart=FANART, is_folder=True)
+            allfun, img=img, fanart=FANART, is_folder=False)
         if not html:
             # neither the feed nor the article page returned anything: say so
             # instead of silently showing an empty list
@@ -1476,6 +1483,71 @@ def _autoplay_cancel_check(self):
     return False
 
 
+# Hard cap on a single resolver attempt, in seconds. A resolver that hangs
+# without raising (observed with uploady.io: the loop sat on "7/12" for 20+
+# minutes) used to block the main thread forever, so the cancel poll at the top
+# of the AutoPlay loop never ran again, the progress dialog never closed, and
+# the 0/STOP key did nothing.
+RESOLVE_TIMEOUT = 25
+
+# Consecutive *definitively* dead sources before we stop trying the rest. The
+# scraped list cycles through the same 3-4 hosts, so once this trips the whole
+# list is dead and grinding the remainder only wastes minutes.
+DEAD_STREAK_LIMIT = 4
+
+
+def _classify_resolve_error(exc):
+    """Map a resolver exception onto a verdict.
+
+    'rd_uncached' - Real-Debrid 451 infringing_file: the host is premium but
+                    this file is not in the cache, so it can never play here.
+    'host_dead'   - no resolver / no video link found: the host is gone.
+    'error'       - anything else, possibly transient.
+    """
+    text = str(exc).lower()
+    if 'infringing_file' in text or 'real debrid error: 451' in text:
+        return 'rd_uncached'
+    if 'no video link found' in text or 'no resolver' in text:
+        return 'host_dead'
+    return 'error'
+
+
+def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
+    """Resolve one source with a hard timeout so the loop can never wedge.
+
+    Returns (direct_url, verdict, error_text). A daemon thread does the actual
+    resolver work; if it outlives `timeout` we abandon it and move on, which
+    keeps the cancel key and the progress dialog responsive.
+    """
+    out = {}
+
+    def _worker():
+        try:
+            if 'filespayout' in host:
+                out['direct'] = filespayouts_resolve(link)
+                out['verdict'] = 'ok' if out.get('direct') else 'host_dead'
+            else:
+                import resolveurl
+                hmf = resolveurl.HostedMediaFile(url=link)
+                if not hmf:
+                    out['verdict'] = 'host_dead'
+                    return
+                out['direct'] = hmf.resolve()
+                out['verdict'] = 'ok' if out.get('direct') else 'error'
+        except BaseException as e:
+            out['verdict'] = _classify_resolve_error(e)
+            out['error'] = str(e)
+
+    t = threading.Thread(target=_worker)
+    t.daemon = True
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        addon.log('AUTOPLAY resolve hung >%ss, abandoning: %s' % (timeout, link))
+        return None, 'timeout', 'timeout after %ss' % timeout
+    return out.get('direct'), out.get('verdict', 'error'), out.get('error', '')
+
+
 class AutoPlayPlayer(xbmc.Player):
     """Tracks playback state for the autoplay loop.
 
@@ -1523,16 +1595,11 @@ def AutoPlay(url, img=None, plot=''):
     except Exception as e:
         addon.log('AUTOPLAY resolver registration failed: %s' % e)
 
-    # Finalize the directory listing right away so Kodi's busy spinner (the
-    # blue circle) closes immediately; the loop keeps running in this same
-    # (still-open) plugin invocation.
-    try:
-        control.idle()
-        control.content(int(sys.argv[1]), 'videos')
-        control.directory(int(sys.argv[1]), True, False, False)
-    except BaseException:
-        pass
-
+    # NOTE: do NOT call control.content()/control.directory() here. Touching the
+    # container makes Kodi refresh window 10025 while this invocation is still
+    # running, which aborts the loop (monitor.abortRequested() flips true) and
+    # silently kills it before any source is fetched. As an action invocation
+    # (is_folder=False) we own no container, so there is nothing to finalize.
     if xbmc.Player().isPlaying():
         control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] something is already playing', NAME, ICON, 4000)
         return
@@ -1584,6 +1651,8 @@ def AutoPlay(url, img=None, plot=''):
         total = len(sources)
         addon.log('AUTOPLAY: %d sources for %s' % (total, url))
         fast_skips = 0
+        dead_streak = 0
+        played = False
         for idx, (link, host) in enumerate(sources):
             if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
@@ -1593,25 +1662,25 @@ def AutoPlay(url, img=None, plot=''):
             progress.update(int(idx * 100.0 / total),
                             message='Source %d/%d [%s] %s (stop = skip)' % (idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
-            direct = None
-            try:
-                if 'filespayout' in host:
-                    # deterministic path: bypass resolver discovery entirely
-                    direct = filespayouts_resolve(link)
-                    if not direct:
-                        addon.log('AUTOPLAY filespayouts dead/failed: %s' % link)
-                        continue
+            direct, verdict, err = _resolve_source(link, host)
+            if verdict == 'timeout':
+                dead_streak += 1
+            elif not direct:
+                if verdict in ('rd_uncached', 'host_dead'):
+                    dead_streak += 1
                 else:
-                    import resolveurl
-                    hmf = resolveurl.HostedMediaFile(url=link)
-                    if not hmf:
-                        addon.log('AUTOPLAY no resolver for %s' % host)
-                        continue
-                    direct = hmf.resolve()
-            except Exception as e:
-                addon.log('AUTOPLAY resolve failed %s: %s' % (link, e))
+                    dead_streak = 0
+                addon.log('AUTOPLAY resolve failed [%s] %s: %s' % (verdict, link, err))
+            if not direct:
+                if dead_streak >= DEAD_STREAK_LIMIT:
+                    addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
+                              % (dead_streak, total - idx - 1))
+                    break
+                if monitor.abortRequested() or _autoplay_cancel_check(player):
+                    break
                 continue
-            if not direct or monitor.abortRequested() or _autoplay_cancel_check(player):
+            dead_streak = 0
+            if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
             if player.isPlaying():
                 break  # user started something else; leave it alone
@@ -1644,6 +1713,8 @@ def AutoPlay(url, img=None, plot=''):
                 addon.log('AUTOPLAY never started: %s' % link)
                 continue  # skip to next source
 
+            played = True
+
             # playing: watch until it stops (any stop = cancel autoplay)
             while not player.stopped:
                 if monitor.abortRequested() or _autoplay_cancel_check(player):
@@ -1663,8 +1734,14 @@ def AutoPlay(url, img=None, plot=''):
         if not monitor.abortRequested():
             if cancelled or _autoplay_cancel_check(player):
                 control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] cancelled', NAME, ICON, 3000)
-            else:
+            elif played:
                 control.infoDialog('AutoPlay finished', NAME, ICON, 3000)
+            else:
+                # Saying "finished" here was actively misleading: every source
+                # had already failed (RD 451 not cached / dead host), so nothing
+                # ever played.
+                control.infoDialog('[COLOR red]AutoPlay:[/COLOR] no playable source found',
+                                   NAME, ICON, 5000)
     except BaseException:
         control.infoDialog('[COLOR red]AutoPlay failed[/COLOR]', NAME, ICON, 4000)
     finally:
