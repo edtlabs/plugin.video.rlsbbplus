@@ -606,20 +606,19 @@ def GetLinks(section, url, img, plot):  # Get Links
         if html:
             write_release_cache(url, html)
 
-        # AutoPlay entry: try each source until one plays.
-        # is_folder MUST be False and IsPlayable must stay unset: this has to
-        # be an *action* invocation (RunPlugin-style).
-        # - is_folder=True made Kodi invoke us as a directory, and because the
-        #   loop runs inside that same invocation, Kodi's container refresh
-        #   (CGUIMediaWindow re-activating window 10025) called
-        #   monitor.abortRequested() and tore the loop down before it fetched
-        #   anything. That is why AutoPlay "did not fetch".
-        # - IsPlayable=true made Kodi try to PLAY the plugin url and pop
-        #   "Playback failed" before our code ran.
+# AutoPlay entry: try each source until one plays.
+        # is_folder MUST be True, and the container MUST be finalized below.
+        # IsPlayable must stay unset, otherwise Kodi tries to PLAY the plugin
+        # url and pops "Playback failed" before our code runs.
+        # NOTE: do NOT flip this to is_folder=False to avoid the container
+        # refresh. Without endDirectory Kodi holds its blue busy dialog open
+        # for the whole invocation - and because the loop keeps running until
+        # playback ends, the spinner stays up and input is dead for the entire
+        # video. Finalizing the container immediately is what closes it.
         addon.add_directory(
             {'mode': 'autoplay', 'url': url, 'img': img, 'plot': plot},
             {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](press 0 or STOP to cancel)[/COLOR]'},
-            allfun, img=img, fanart=FANART, is_folder=False)
+            allfun, img=img, fanart=FANART, is_folder=True)
         if not html:
             # neither the feed nor the article page returned anything: say so
             # instead of silently showing an empty list
@@ -1595,11 +1594,18 @@ def AutoPlay(url, img=None, plot=''):
     except Exception as e:
         addon.log('AUTOPLAY resolver registration failed: %s' % e)
 
-    # NOTE: do NOT call control.content()/control.directory() here. Touching the
-    # container makes Kodi refresh window 10025 while this invocation is still
-    # running, which aborts the loop (monitor.abortRequested() flips true) and
-    # silently kills it before any source is fetched. As an action invocation
-    # (is_folder=False) we own no container, so there is nothing to finalize.
+    # Finalize the directory listing right away so Kodi's busy spinner (the blue
+    # circle) closes immediately; the loop keeps running in this same
+    # (still-open) plugin invocation. This MUST stay: without endDirectory
+    # Kodi keeps the busy dialog up and swallows all input until the video
+    # finishes.
+    try:
+        control.idle()
+        control.content(int(sys.argv[1]), 'videos')
+        control.directory(int(sys.argv[1]), True, False, False)
+    except BaseException:
+        pass
+
     if xbmc.Player().isPlaying():
         control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] something is already playing', NAME, ICON, 4000)
         return
@@ -1645,6 +1651,10 @@ def AutoPlay(url, img=None, plot=''):
         if not raw:
             if not cancelled:
                 control.infoDialog('[COLOR red]No sources found[/COLOR]', NAME, ICON, 4000)
+            else:
+                # used to return in total silence, which made a cancelled run
+                # indistinguishable from a run that never started
+                addon.log('AUTOPLAY: cancelled before any source was fetched')
             return
         order = sorted(range(len(raw)), key=lambda i: (_quality_tier(raw[i][0]), i))
         sources = [raw[i] for i in order]
