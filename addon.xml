@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.releaseBB" version="2.2.18" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
+<addon id="plugin.video.releaseBB" version="2.2.19" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,12 @@
     <twitter>https://twitter.com/bugatsinho</twitter>
     <repo>https://bugatsinho.github.io/repo/</repo>
     <email>bugatsinho@protonmail.com</email>
-    <news>+ [B][COLOR lime]2.2.18[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.2.19[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- FIXED releases listing only a handful of links. The cause was NOT the scraper: the site's RSS feed carries only a short post summary (5 KB for "Diners Drive-Ins And Dives S57E01"), not the whole page, and that summary was being saved as the release's cached page. Opening the release then served the 5 KB stub - 12 links - instead of the real article page, which is 171 KB and has 33
+- sources now come from the article page only; the RSS feed is no longer used to build a listing (it stays reachable only if the article host is completely unreachable)
+- nothing under 40 KB is cached any more, and any old short cache entry is deleted and refetched on sight, so releases already poisoned by this heal themselves automatically
+--
++ [B][COLOR lime]2.2.18[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - FIXED a video replaying itself when it ends, or after being stopped. An AutoPlay run leaves a playlist holding exactly one entry - the AutoPlay item itself - so when the video finished, Kodi advanced to the "next" item, found the same entry and started the release over from the first source
 - AutoPlay now stops playback AND clears the playlist when it finishes, whether the file ended naturally or you stopped it, and pressing 0/STOP does the same
 - a release that has just finished will not start again for 3 minutes, which also catches the case where Kodi re-enters faster than the playlist can be cleared

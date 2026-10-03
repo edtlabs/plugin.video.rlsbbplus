@@ -526,6 +526,21 @@ def _sources_belong_to(url, sources):
         return True
 
 
+# A release page's real article is 100-900 KB because the comment thread holds
+# most of the mirrors. Anything much smaller is a stub - the RSS excerpt, an
+# error page, a partial response - and caching one silently replaced the full
+# page with a handful of links.
+MIN_USABLE_PAGE_BYTES = 40000
+
+
+def _is_thin_excerpt(html):
+    """True when this HTML is too small to be a real release article page."""
+    try:
+        return len(str(html or '')) < MIN_USABLE_PAGE_BYTES
+    except BaseException:
+        return True
+
+
 def read_release_cache(url):
     """Cached article HTML for this release, or None when missing/expired.
 
@@ -543,6 +558,17 @@ def read_release_cache(url):
         with open(path, 'rb') as fh:
             html = fh.read()
         html = six.ensure_text(html, encoding='utf-8', errors='ignore')
+        # Heal the box: drop any cache entry written by an older build that
+        # stored an RSS excerpt instead of the article page. Keeping it would
+        # keep serving a release with a fraction of its links.
+        if _is_thin_excerpt(html):
+            addon.log('ReleaseBB: cached page for %s is only %d bytes (an old '
+                      'RSS excerpt) - dropping it and refetching' % (url, len(html)))
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
         if not collect_sources(html):
             addon.log('ReleaseBB: cached page for %s has no sources - dropping it' % url)
             try:
@@ -568,6 +594,14 @@ def write_release_cache(url, html):
     """
     try:
         if not html or not str(html).strip():
+            return
+        # Never cache a stub. The RSS excerpt is ~5 KB for a release whose real
+        # page is ~171 KB, and caching it replaced the full page with a handful
+        # of links - which is exactly how listings ended up showing 8-12 links.
+        if _is_thin_excerpt(html):
+            addon.log('ReleaseBB: not caching %s - response is only %d bytes, '
+                      'too small to be the article page'
+                      % (url, len(str(html))))
             return
         sources = collect_sources(html)
         if not sources:
@@ -606,12 +640,21 @@ def _slug_from_url(url):
 
 
 def links_from_feed(url, section=None):
-    """Resolve a release straight from the site's public RSS feed.
+    """KEPT ONLY AS A LAST-RESORT FALLBACK - do not use this to fetch sources.
 
-    The feed carries the full post body (the same download links as the article
-    page) and is served by the fast front-end host, so it keeps working when the
-    article host is down or slow. Feeds only carry the most recent posts, so
-    this returns None for older releases and the caller falls back to the page.
+    History, because it is a trap: the RSS feed's <content:encoded> carries
+    only the post's own summary markup, NOT the whole article page. For
+    "Diners.Drive.Ins.And.Dives.S57E01" the feed excerpt is 5,461 bytes and
+    yields 12 sources, while the real article page is 171,353 bytes and yields
+    33 - the excerpt is missing every mirror the site's bot reposts in the
+    comment thread, which is where most of the links live.
+
+    Worse, that excerpt was being written to the release cache, so every later
+    open of the release was served the 5 KB stub instead of the full page. That
+    is why listings shrank to a handful of links no matter what the scraper
+    was fixed to do. Sources now come from the article page only; this stays
+    reachable purely so a release can still be opened if the article host is
+    down, and write_release_cache() refuses to cache anything this thin.
     """
     slug = _slug_from_url(url)
     if not slug:
@@ -632,9 +675,14 @@ def links_from_feed(url, section=None):
                 continue
             body = re.search(r'<content:encoded><!\[CDATA\[(.*?)\]\]></content:encoded>', item, re.DOTALL)
             if body and body.group(1):
+                excerpt = '<div class="postContent">%s</div>' % body.group(1)
+                if _is_thin_excerpt(excerpt):
+                    addon.log('ReleaseBB: RSS excerpt for %s is too thin to use '
+                              '(%d bytes, %d sources) - need the article page'
+                              % (slug, len(excerpt), len(collect_sources(excerpt))))
+                    return None
                 addon.log('ReleaseBB: post found in RSS feed (%s)' % feed)
-                # wrap in the container GetLinks already parses for links
-                return '<div class="postContent">%s</div>' % body.group(1)
+                return excerpt
     return None
 
 
@@ -767,11 +815,11 @@ def GetLinks(section, url, img, plot):  # Get Links
         from resources.lib.modules import init
         # html = response_html(url, '3')
         # Cache first: re-opening a release is instant and still works while
-        # the site is down. Then the RSS feed (fast, host-independent), then
-        # the article page for posts older than the feed window.
-        html = (read_release_cache(url)
-                or links_from_feed(url, section)
-                or cloudflare_mode(url))
+        # the site is down. Then the ARTICLE PAGE - the only place the full
+        # link list lives. The RSS feed is deliberately not used here: it
+        # returns just the post summary, which is why listings showed a dozen
+        # links instead of the page full the site actually has.
+        html = read_release_cache(url) or cloudflare_mode(url)
         if html:
             write_release_cache(url, html)
 
@@ -2148,8 +2196,10 @@ def AutoPlay(url, img=None, plot=''):
                     addon.log('AUTOPLAY fetch (%s) failed: %s' % (key, e))
 
             threads = []
-            for key, func in (('feed', lambda: links_from_feed(url)),
-                              ('page', lambda: cloudflare_mode(url))):
+            # The article page is the ONLY source of links now. The RSS feed
+            # carries just the post summary (5 KB for a release whose page is
+            # 171 KB), which is why listings collapsed to a dozen links.
+            for key, func in (('page', lambda: cloudflare_mode(url)),):
                 t = threading.Thread(target=_fetch_worker, args=(key, func))
                 t.daemon = True
                 t.start()
@@ -2160,15 +2210,20 @@ def AutoPlay(url, img=None, plot=''):
                 if monitor.abortRequested() or _autoplay_cancel_check(player):
                     cancelled = True
                     break
-                html = fetch_box.get('feed') or fetch_box.get('page')
-                if html:
+                html = fetch_box.get('page')
+                if html and not _is_thin_excerpt(html):
                     break
                 if not any(t.is_alive() for t in threads):
-                    break  # both finished and neither produced anything
+                    break  # finished and produced nothing usable
                 dots = (dots % 3) + 1
                 _progress(0, 'Fetching sources' + '.' * dots)
                 monitor.waitForAbort(0.5)
-            html = html or fetch_box.get('feed') or fetch_box.get('page')
+            html = fetch_box.get('page')
+            if html and _is_thin_excerpt(html):
+                # a truncated article page would cache as a near-empty release
+                addon.log('AUTOPLAY: article page for %s is only %d bytes - '
+                          'refusing to use it' % (url, len(html)))
+                html = None
             if html and not cancelled:
                 write_release_cache(url, html)
         raw = collect_sources(html) if html else []

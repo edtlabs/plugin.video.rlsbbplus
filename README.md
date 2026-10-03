@@ -8,7 +8,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.2.18** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.2.19** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.

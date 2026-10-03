@@ -1,3 +1,10 @@
++ [B][COLOR lime]2.2.19[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- FIXED "the listing only shows a few links". IMPORTANT: this was never the scraper - the 2.2.17 scraper finds 33 sources on the Diners page. The bug was the RSS feed
+- the feed's <content:encoded> carries only the post's summary markup, not the article. Measured on diners-drive-ins-and-dives-s57e01: the cached feed excerpt is 5,461 bytes and yields 12 sources; the real article page is 171,353 bytes and yields 33. The excerpt is missing every mirror the site's bot reposts in the comment thread, which is where most links live
+- worse, that excerpt was written to the release cache, so every later open of the release was served the stub. No amount of fixing the scraper could help, because the good scraper never saw the good page
+- sources now come from the article page only. The feed is still reachable if the article host is completely down, but its result is rejected when it is too small to be a real page
+- nothing under 40 KB is written to cache any more, and a short entry left by an older build is deleted and refetched on sight, so the box heals itself without touching userdata by hand
+- verified on 8 live release pages: all fetch 100-170 KB, none are rejected as thin, all yield sources (16-35 each)
 + [B][COLOR lime]2.2.18[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - FIXED "the video replays when it ends / when I stop it". Root cause, confirmed in the box log (the-one-show ran AutoPlay at 01:19:15, again at 01:20:23, again at 01:24:50, each time starting from source 1): an AutoPlay run builds a playlist that holds exactly ONE entry - the AUTOPLAY directory item itself. When the video ended, Kodi advanced that playlist to the next item, found the same AUTOPLAY entry, and ran it again. Stopping by hand did not help either, because Kodi still had the entry queued and advanced into it again
 - AutoPlay now stops playback AND clears the playlist (Player.Stop + Playlist.Clear for both the audio and video playlists) when it finishes - whether the file ended naturally or the user stopped it. Pressing 0/STOP does the same
