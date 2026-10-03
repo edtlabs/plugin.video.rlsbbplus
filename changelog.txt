@@ -1,3 +1,15 @@
++ [B][COLOR lime]2.2.16[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- FIXED "no sources found" on current releases: the site moved its links out of div.postContent and marks them class="host-<name>" instead (verified: a live release page has 12 marked links and 0 postContent divs, and the RSS feed is now empty). The scraper tries, in order, the links the site marks itself, the old postContent wrapper, the old div.content blocks, and finally the whole page - validating each candidate by whether it yields a PLAYABLE source, not merely any link. The sidebar comment boxes (div.content full of profile links) used to pass that check and then yield nothing
+- FIXED the poisoned cache: dead release URLs are answered with the site homepage, which was cached under the release and made it look empty forever - or played a featured release instead. Nothing is cached unless the page yields sources AND most of those source filenames match the requested release; a cached page with no sources is now deleted on read so the box heals itself
+- cache key bug: the slug already ended in .html and the code appended another, giving every release two cache files ("<slug>.html" and "<slug>.html.html")
+- AutoPlay now logs a traceback when it fails (it used to only flash a 4-second dialog, leaving nothing to diagnose), and every page open logs the per-stage link filter counts
++ [B][COLOR lime]2.2.15[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
++ [B][COLOR lime]2.2.15[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- FIXED "no sources found": the site moved the release links out of the div the scraper looked for (they now sit in plain <p> tags marked class="host-<name>", while the only div.content blocks left are sidebar comment boxes). Both the release listing and AutoPlay now fall back to scanning the whole page when the old containers turn up no links - navigation, NFO and comment links are still filtered out. Verified against a page pulled off the box: 30 sources where it previously found 0
++ [B][COLOR lime]2.2.14[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
++ [B][COLOR lime]2.2.14[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- CRASH FIX: "Logic error due to two concurrent busydialogs ... The application will exit" killed Kodi when a finished video handed control back to AutoPlay and opened a background progress dialog while Kodi had its own busy dialog up. AutoPlay now waits up to 5 s for a busy dialog to clear, and if one is still there it runs with no progress dialog at all
++ [B][COLOR lime]2.2.13[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 + [B][COLOR lime]2.2.13[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - a video that reaches its end now stops instead of replaying: AutoPlay stops playback explicitly on a natural end, and the service stops the same file if it restarts within 20 s (which is what happened when Kodi handed control back to the lone AUTOPLAY playlist entry)
 - new Yes/No "Playback stopped - resume from HH:MM:SS?" prompt when a video stops early (more than 2 minutes from the end, at least 1 minute in); answering Yes reopens the file at that exact position

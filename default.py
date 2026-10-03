@@ -476,11 +476,63 @@ RELEASE_CACHE_HOURS = 48
 def _release_cache_path(url):
     # slug identifies the release on every mirror/redirect of the site
     slug = _slug_from_url(url) or re.sub(r'[^a-zA-Z0-9_-]', '_', str(url))[-100:]
+    # the slug often ends in the extension already; without this the key
+    # doubled up ("<slug>.html.html") and the same release got two cache files
+    slug = re.sub(r'\.html?$', '', str(slug), flags=re.I)
     return os.path.join(RELEASE_CACHE_DIR, slug + '.html')
 
 
+# Words that appear in nearly every release name and so say nothing about which
+# release a source link belongs to.
+_RELEASE_STOPWORDS = ('web', 'webdl', 'webrip', 'webhd', 'hdtv', 'dvdrip', 'dvd',
+                      'bluray', 'bdrip', 'brrip', 'remux', 'h264', 'h265', 'x264',
+                      'x265', 'hevc', 'avc', 'aac', 'ac3', 'eac3', 'dts', 'ddp',
+                      'proper', 'repack', 'internal', 'limited', 'extended',
+                      'unrated', 'multi', 'subs', 'dubbed')
+
+
+def _release_tokens(url):
+    """Distinctive words of a release name, taken from its slug."""
+    slug = _slug_from_url(url) or ''
+    slug = re.sub(r'\.html?$', '', str(slug), flags=re.I)
+    tokens = [t for t in re.split(r'[^a-z0-9]+', slug.lower())
+              if len(t) >= 3 and re.search('[a-z]', t) and t not in _RELEASE_STOPWORDS]
+    return tokens
+
+
+def _sources_belong_to(url, sources):
+    """Do these links look like they belong to the release we asked for?
+
+    Guards the cache against the site's habit of answering a dead release URL
+    with its homepage: that page is full of host links, just for OTHER
+    releases, and caching it made AutoPlay play the wrong thing.
+    """
+    try:
+        tokens = _release_tokens(url)
+        if not tokens or not sources:
+            return bool(sources)
+        needed = max(2, int(len(tokens) * 0.6))
+        hits = 0
+        for link, _host in sources:
+            name = re.sub(r'[^a-z0-9]+', '', link.rsplit('/', 1)[-1].lower())
+            if sum(1 for t in tokens if t in name) >= needed:
+                hits += 1
+        matched = hits >= max(1, len(sources) // 2)
+        if not matched:
+            addon.log('ReleaseBB: fetched page does not look like %s (%d/%d links match)'
+                      % (url, hits, len(sources)))
+        return matched
+    except BaseException:
+        return True
+
+
 def read_release_cache(url):
-    """Cached article HTML for this release, or None when missing/expired."""
+    """Cached article HTML for this release, or None when missing/expired.
+
+    A cached page that yields no sources is deleted and treated as a miss: that
+    is how a bad fetch used to stick around and make a release look empty
+    forever.
+    """
     try:
         path = _release_cache_path(url)
         if not os.path.isfile(path):
@@ -490,17 +542,39 @@ def read_release_cache(url):
             return None
         with open(path, 'rb') as fh:
             html = fh.read()
-        addon.log('ReleaseBB: cache hit for %s' % url)
-        return six.ensure_text(html, encoding='utf-8', errors='ignore')
+        html = six.ensure_text(html, encoding='utf-8', errors='ignore')
+        if not collect_sources(html):
+            addon.log('ReleaseBB: cached page for %s has no sources - dropping it' % url)
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+        addon.log('ReleaseBB: cache hit for %s (%s, %d bytes)'
+                  % (url, os.path.basename(path), len(html)))
+        return html
     except BaseException:
         return None
 
 
 def write_release_cache(url, html):
     """Persist fetched article HTML so re-opening is instant and still works
-    while the site is down (with a plain, minimal comment)."""
+    while the site is down (with a plain, minimal comment).
+
+    Nothing is cached unless the page really is this release and really has
+    sources: the site answers dead URLs with its homepage, and caching that
+    left every later open of the release empty (or worse, playing a different
+    release entirely).
+    """
     try:
         if not html or not str(html).strip():
+            return
+        sources = collect_sources(html)
+        if not sources:
+            addon.log('ReleaseBB: not caching %s - page has no sources' % url)
+            return
+        if not _sources_belong_to(url, sources):
+            addon.log('ReleaseBB: not caching %s - page looks like a different release' % url)
             return
         if not os.path.isdir(RELEASE_CACHE_DIR):
             os.makedirs(RELEASE_CACHE_DIR)
@@ -637,14 +711,7 @@ def GetLinks(section, url, img, plot):  # Get Links
             name = '%s S%02dE%02d' % (metadata['title'], metadata['season'], metadata['episode'])
         else:
             name = metadata['title']
-        main = list()
-        try:
-            main = client.parseDOM(html, 'div', {'class': 'postContent'})
-        except IndexError:
-            pass
-        main = [i for i in main if i]
-        comments = dom.parse_dom(html, 'div', {'class': re.compile('content')})
-        main += [i.content for i in comments if i]
+        main = _release_containers(html)
         links = []
         for item in main:
             frames = client.parseDOM(item, 'a', ret='href')
@@ -1299,40 +1366,121 @@ def _quality_tier(text):
     return 2
 
 
+def _looks_like_source(link):
+    """Could this link be a stream source? One predicate, used both to pick the
+    right container and (via collect_sources/GetLinks) to filter the result."""
+    try:
+        low = link.lower()
+        if 'rlsbb.' in low or '/post.' in low:
+            return False
+        if any(x in low for x in ['.rar.', '.zip.', '.iso.', 'sample', 'zippyshare',
+                                  'youtube', 'youtu.be']):
+            return False
+        if any(low.endswith(x) for x in ['.rar', '.zip', '.iso']):
+            return False
+        return _is_playable(link, GetDomain(link))
+    except BaseException:
+        return False
+
+
+def _fragments_with_sources(fragments):
+    """Keep only fragments that really contain a playable source link.
+
+    Counting *any* link is not good enough: the sidebar comment boxes are
+    div.content blocks full of author/profile links, so they always looked
+    like "the release container" and then yielded zero sources.
+    """
+    good = []
+    for frag in fragments:
+        try:
+            hrefs = client.parseDOM(frag, 'a', ret='href')
+        except Exception:
+            hrefs = []
+        if any(_looks_like_source(h) for h in hrefs):
+            good.append(frag)
+    return good
+
+
+def _release_containers(html):
+    """HTML fragments that hold a release's source links.
+
+    The site keeps moving its markup: the release body was a div.postContent,
+    then div.content blocks, and on the current article pages the links sit in
+    bare <p> tags marked class="host-<name>", while the only div.content
+    elements left are the sidebar comment boxes. Try each shape in order of
+    how much we trust it and stop at the first one that yields real sources.
+    """
+    # 1. anchors the site marks itself: class="host-nitroflare rls-id-..."
+    try:
+        marked = re.findall(r'<a\b[^>]*\bclass="[^"]*\bhost-[^"]*"[^>]*>.*?</a>',
+                            html, re.I | re.S)
+    except Exception:
+        marked = []
+    good = _fragments_with_sources(marked)
+    if good:
+        return good
+    # 2. the container the RSS wrapper puts around a post body
+    try:
+        fragments = [i for i in client.parseDOM(html, 'div', {'class': 'postContent'}) if i]
+    except Exception:
+        fragments = []
+    good = _fragments_with_sources(fragments)
+    if good:
+        return good
+    # 3. div.content blocks - on older pages these carried the sources
+    try:
+        fragments += [i.content for i in
+                      dom.parse_dom(html, 'div', {'class': re.compile('content')}) if i]
+    except Exception:
+        pass
+    good = _fragments_with_sources(fragments)
+    if good:
+        return good
+    # 4. nothing recognisable: scan the whole page. The per-link filters and
+    #    _is_playable() still drop navigation, NFO and profile links.
+    addon.log('ReleaseBB: no release container matched, scanning the whole page')
+    return [html]
+
+
 def collect_sources(html):
     """Scrape all streamable host links from a release page (no trailers/rars)."""
-    main = []
-    try:
-        main = client.parseDOM(html, 'div', {'class': 'postContent'})
-    except IndexError:
-        pass
-    main = [i for i in main if i]
-    comments = dom.parse_dom(html, 'div', {'class': re.compile('content')})
-    main += [i.content for i in comments if i]
+    main = _release_containers(html)
     sources = []
     seen = set()
+    # counters per filter stage: the site changes shape now and then, and
+    # "no sources found" with no explanation is impossible to debug from a log
+    stats = {'hrefs': 0, 'unknown_host': 0, 'internal': 0, 'archive': 0,
+             'dupe': 0, 'not_playable': 0}
     for item in main:
         for link in client.parseDOM(item, 'a', ret='href'):
+            stats['hrefs'] += 1
             host = GetDomain(link)
             if 'Unknown' in host:
+                stats['unknown_host'] += 1
                 continue
             low = link.lower()
             # internal site links are not sources (they caused 100+ junk
             # "no resolver" attempts per release in the autoplay loop)
             if 'rlsbb.' in low or '/post.' in low:
+                stats['internal'] += 1
                 continue
             if any(x in low for x in ['.rar.', '.zip.', '.iso.', 'sample', 'zippyshare',
                                       'youtube', 'youtu.be']):
+                stats['archive'] += 1
                 continue
             if any(low.endswith(x) for x in ['.rar', '.zip', '.iso']):
+                stats['archive'] += 1
                 continue
             if link in seen:
+                stats['dupe'] += 1
                 continue
             # only links a resolver (or a direct video file) can actually handle
             if not _is_playable(link, host):
+                stats['not_playable'] += 1
                 continue
             seen.add(link)
             sources.append((link, host))
+    addon.log('ReleaseBB: link filter %s -> %d sources' % (stats, len(sources)))
     # keep the best candidates: 1080p/720p first, unknown next, capped so a
     # single release can never produce a 100+ source slog again
     sources = sorted(sources, key=lambda s: (_quality_tier(s[0]),))
@@ -1733,8 +1881,40 @@ def AutoPlay(url, img=None, plot=''):
             os.remove(AUTOPLAY_CANCEL_FILE)
     except OSError:
         pass
-    progress = xbmcgui.DialogProgressBG()
-    progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
+
+    # Kodi 21 kills the whole app with "Logic error due to two concurrent
+    # busydialogs" when a background progress dialog is opened while one of its
+    # own busy dialogs is already up - which is exactly what happened when a
+    # finished video handed control back to this plugin (the replay). So: give
+    # any busy dialog a moment to clear, and if one is stubborn, run without a
+    # progress dialog at all rather than risk taking the app down with it.
+    progress = None
+    try:
+        deadline_busy = time.time() + 5
+        while time.time() < deadline_busy:
+            try:
+                if not xbmc.getCondVisibility('Window.IsActive(DialogBusy.xml)'):
+                    break
+            except BaseException:
+                break
+            monitor.waitForAbort(0.25)
+        if not xbmc.getCondVisibility('Window.IsActive(DialogBusy.xml)'):
+            progress = xbmcgui.DialogProgressBG()
+            progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
+        else:
+            addon.log('AUTOPLAY: busy dialog present, running without progress dialog')
+    except BaseException as e:
+        addon.log('AUTOPLAY: progress dialog unavailable: %s' % e)
+        progress = None
+
+    def _progress(percent, message):
+        if progress is None:
+            return
+        try:
+            progress.update(percent, message=message)
+        except BaseException:
+            pass
+
     cancelled = False
     # marker for the background service: while it exists, AutoPlay is driving
     # playback, so the service keeps its hands off (no resume prompt, no
@@ -1788,7 +1968,7 @@ def AutoPlay(url, img=None, plot=''):
                 if not any(t.is_alive() for t in threads):
                     break  # both finished and neither produced anything
                 dots = (dots % 3) + 1
-                progress.update(0, message='Fetching sources' + '.' * dots)
+                _progress(0, 'Fetching sources' + '.' * dots)
                 monitor.waitForAbort(0.5)
             html = html or fetch_box.get('feed') or fetch_box.get('page')
             if html and not cancelled:
@@ -1817,8 +1997,8 @@ def AutoPlay(url, img=None, plot=''):
             label = link.rstrip('/').split('/')[-1].replace('.html', '')
             tier = _quality_tier(link)
             qlabel = ['1080p', '720p', 'unknown', 'low-res', '4K'][tier]
-            progress.update(int(idx * 100.0 / total),
-                            message='Source %d/%d [%s] %s (stop = skip)' % (idx + 1, total, qlabel, label))
+            _progress(int(idx * 100.0 / total),
+                      'Source %d/%d [%s] %s (stop = skip)' % (idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
             direct, verdict, err = _resolve_source(link, host)
             if verdict == 'timeout':
@@ -1913,11 +2093,18 @@ def AutoPlay(url, img=None, plot=''):
                 control.infoDialog('[COLOR red]AutoPlay:[/COLOR] no playable source found',
                                    NAME, ICON, 5000)
     except BaseException:
+        # log it: an exception here used to be swallowed and only showed a
+        # 4-second dialog, which left nothing to diagnose from
+        try:
+            addon.log('AUTOPLAY failed: %s' % traceback.format_exc())
+        except Exception:
+            pass
         control.infoDialog('[COLOR red]AutoPlay failed[/COLOR]', NAME, ICON, 4000)
     finally:
         # always tear the progress dialog down, whatever happened
         try:
-            progress.close()
+            if progress is not None:
+                progress.close()
         except BaseException:
             pass
         try:
