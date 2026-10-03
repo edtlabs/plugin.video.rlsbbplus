@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.2.11[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+- AutoPlay: much faster source fetching - the RSS feed and the article page are fetched in parallel (first usable result wins, feed still preferred) instead of strictly one after the other
+- AutoPlay: reuses the 48 h on-disk release cache the browser writes, and stores its own result there, so the second AutoPlay of a release starts instantly
+- AutoPlay: the listing fetch is capped at 180 s, so a dead site can no longer leave the progress dialog up indefinitely
 + [B][COLOR lime]2.2.10[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - REGRESSION FIX: 2.2.9 made the AUTOPLAY entry a non-folder and stopped finalizing the container. Without endDirectory Kodi held its blue busy dialog open for the whole invocation, so a spinner sat over the video and the remote stopped responding until playback ended. The entry is a folder again and the container is finalized immediately
 - AutoPlay: a run cancelled before it fetched anything now logs why, instead of returning in total silence

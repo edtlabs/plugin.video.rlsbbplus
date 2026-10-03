@@ -1482,6 +1482,11 @@ def _autoplay_cancel_check(self):
     return False
 
 
+# Hard cap on the AutoPlay source-list fetch (parallel feed + article page).
+# Generous because the site is slow at times, but finite: after this the loop
+# gives up on the listing instead of leaving the progress dialog up forever.
+FETCH_TIMEOUT = 180
+
 # Hard cap on a single resolver attempt, in seconds. A resolver that hangs
 # without raising (observed with uploady.io: the loop sat on "7/12" for 20+
 # minutes) used to block the main thread forever, so the cancel poll at the top
@@ -1622,31 +1627,54 @@ def AutoPlay(url, img=None, plot=''):
     progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
     cancelled = False
     try:
-        # Fetch the listing page in a worker thread so the 0/STOP cancel key
-        # is honored DURING the (potentially slow) fetch phase. Previously the
-        # fetch was blocking and the cancel flag was only checked afterwards,
-        # which left the 'Fetching sources...' progress dialog stuck on screen
-        # for minutes after a cancel.
-        fetch_box = []
+        # Source-list fetch, fastest route first:
+        #  1. the same 48 h on-disk cache the release browser writes -> instant
+        #  2. the RSS feed AND the article page fetched IN PARALLEL. The feed
+        #     is normally the quick answer and the article page the slow
+        #     fallback; running both at once removes the sequential round trip
+        #     (feed, then page only if the feed missed). First usable result
+        #     wins, feed still preferred when both are ready.
+        #  3. the winner is written back to that cache, so the next AutoPlay
+        #     (and the browser) open instantly.
+        # The fetchers are daemon threads and the wait below polls every 0.5 s,
+        # so pressing 0/STOP cancels immediately even mid-fetch - the progress
+        # dialog used to stay stuck on screen for minutes.
+        html = read_release_cache(url)
+        if html:
+            addon.log('AUTOPLAY: source list served from cache')
+        else:
+            fetch_box = {}
 
-        def _fetch_worker():
-            try:
-                fetch_box.append(links_from_feed(url) or cloudflare_mode(url))
-            except BaseException as e:
-                addon.log('AUTOPLAY fetch worker error: %s' % e)
+            def _fetch_worker(key, func):
+                try:
+                    fetch_box[key] = func()
+                except BaseException as e:
+                    addon.log('AUTOPLAY fetch (%s) failed: %s' % (key, e))
 
-        fetch_thread = threading.Thread(target=_fetch_worker)
-        fetch_thread.daemon = True
-        fetch_thread.start()
-        dots = 0
-        while fetch_thread.is_alive():
-            if monitor.abortRequested() or _autoplay_cancel_check(player):
-                cancelled = True
-                break
-            dots = (dots % 3) + 1
-            progress.update(0, message='Fetching sources' + '.' * dots)
-            monitor.waitForAbort(0.5)
-        html = fetch_box[0] if (fetch_box and not cancelled) else None
+            threads = []
+            for key, func in (('feed', lambda: links_from_feed(url)),
+                              ('page', lambda: cloudflare_mode(url))):
+                t = threading.Thread(target=_fetch_worker, args=(key, func))
+                t.daemon = True
+                t.start()
+                threads.append(t)
+            dots = 0
+            deadline = time.time() + FETCH_TIMEOUT
+            while time.time() < deadline:
+                if monitor.abortRequested() or _autoplay_cancel_check(player):
+                    cancelled = True
+                    break
+                html = fetch_box.get('feed') or fetch_box.get('page')
+                if html:
+                    break
+                if not any(t.is_alive() for t in threads):
+                    break  # both finished and neither produced anything
+                dots = (dots % 3) + 1
+                progress.update(0, message='Fetching sources' + '.' * dots)
+                monitor.waitForAbort(0.5)
+            html = html or fetch_box.get('feed') or fetch_box.get('page')
+            if html and not cancelled:
+                write_release_cache(url, html)
         raw = collect_sources(html) if html else []
         if not raw:
             if not cancelled:
