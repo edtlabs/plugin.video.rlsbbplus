@@ -1876,7 +1876,13 @@ RESOLVE_TIMEOUT = 25
 # Consecutive *definitively* dead sources before we stop trying the rest. The
 # scraped list cycles through the same 3-4 hosts, so once this trips the whole
 # list is dead and grinding the remainder only wastes minutes.
-DEAD_STREAK_LIMIT = 4
+#
+# It was 4, which was right when a release only ever yielded a dozen links. A
+# current release page yields 30-250 across ~10 hosts, so 4 in a row is a
+# normal prefix, not proof the rest is dead - and giving up there is what made
+# AutoPlay report "no playable source found" on releases that do have a
+# working mirror further down the list.
+DEAD_STREAK_LIMIT = 12
 
 # --------------------------------------------------------------------------
 # Source memory: which host actually delivered playback for a given release.
@@ -1932,10 +1938,18 @@ def save_source_memory(memory):
         addon.log('AUTOPLAY: source memory save failed: %s' % e)
 
 
-def note_source_result(url, host, ok):
-    """Record that `host` did (or did not) work for this release."""
+def note_source_result(url, host, ok, verdict=None):
+    """Record that `host` did (or did not) work for this release.
+
+    `verdict` is the resolve verdict. A 'rd_uncached' failure is NOT held
+    against the host: it means this one file is not in the debrid cache, and
+    once every host on the page had collected a few of those the memory would
+    rank the whole release's sources as dead and re-walk them last.
+    """
     try:
         if control.setting('autoplay.memory') == 'false':
+            return
+        if verdict == 'rd_uncached':
             return
         memory = load_source_memory()
         key = _release_key(url)
@@ -2003,12 +2017,47 @@ def _classify_resolve_error(exc):
     return 'error'
 
 
+def _is_direct_media(url):
+    """True when this URL names a media file rather than a landing page."""
+    try:
+        return urlparse(url).path.lower().endswith(PLAYABLE_EXTS)
+    except BaseException:
+        return False
+
+
+def _hmf_resolve(link, include_universal):
+    """Resolve one link through resolveurl, optionally ignoring debrid.
+
+    Returns (direct_url, verdict, error_text). Resolver errors are caught and
+    classified here rather than raised: the debrid "451 not cached" case is an
+    expected, routine answer, not an exceptional one.
+    """
+    import resolveurl
+    try:
+        hmf = resolveurl.HostedMediaFile(url=link, include_universal=include_universal)
+        if not hmf:
+            return None, 'host_dead', 'no resolver claims %s' % link
+        direct = hmf.resolve(include_universal=include_universal)
+        return direct, ('ok' if direct else 'error'), ('' if direct else 'resolved to nothing')
+    except BaseException as e:
+        return None, _classify_resolve_error(e), str(e)
+
+
 def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
     """Resolve one source with a hard timeout so the loop can never wedge.
 
     Returns (direct_url, verdict, error_text). A daemon thread does the actual
     resolver work; if it outlives `timeout` we abandon it and move on, which
     keeps the cancel key and the progress dialog responsive.
+
+    Two passes, and this is the fix for "it used to play and now nothing does":
+    the box has Real-Debrid logged in with universal resolvers allowed, and
+    resolveurl stops at the FIRST resolver that claims a link. RD claims every
+    premium host, answers "451 - not in my cache" for the files it does not
+    hold, and raises - so the host's own free resolver (rapidgator, uploady,
+    gofile, voesx...) never gets its turn and every source looks dead. When
+    pass 1 fails we run pass 2 with universal resolvers excluded, which is the
+    only way the free path is ever reached.
     """
     out = {}
 
@@ -2018,13 +2067,35 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
                 out['direct'] = filespayouts_resolve(link)
                 out['verdict'] = 'ok' if out.get('direct') else 'host_dead'
             else:
-                import resolveurl
-                hmf = resolveurl.HostedMediaFile(url=link)
-                if not hmf:
-                    out['verdict'] = 'host_dead'
+                # Two passes. Pass 1 is whatever the box is configured for, so a
+                # file that IS in the RD cache still takes the fast route. When
+                # it fails, pass 2 re-runs with universal/debrid resolvers
+                # excluded, which is the only way the free route is reachable.
+                direct, verdict, err = _hmf_resolve(link, include_universal=True)
+                first_verdict = verdict
+                if direct:
+                    out['direct'], out['verdict'] = direct, 'ok'
                     return
-                out['direct'] = hmf.resolve()
-                out['verdict'] = 'ok' if out.get('direct') else 'error'
+                if verdict in ('rd_uncached', 'error', 'host_dead'):
+                    addon.log('AUTOPLAY: %s debrid path failed (%s: %s) - '
+                              'retrying with the free resolver'
+                              % (host, verdict, err))
+                    direct, verdict, err = _hmf_resolve(link, include_universal=False)
+                    if direct:
+                        out['direct'], out['verdict'] = direct, 'ok'
+                        return
+                if _is_direct_media(link) and verdict == 'error':
+                    # the link names a media file but nothing could resolve it.
+                    # Verified on the box: frdl/fileq/mdiaload serve an HTML page
+                    # at /token/Filename.mkv, so this really is dead.
+                    verdict = 'host_dead'
+                # RD claimed the link and there is no free resolver for this
+                # host at all. That is not a dead host - it means this file
+                # only plays if the debrid cache happens to hold it - so it must
+                # not push AutoPlay towards abandoning the release.
+                out['verdict'] = ('debrid_only'
+                                  if first_verdict == 'rd_uncached' else verdict)
+                out['error'] = err
         except BaseException as e:
             out['verdict'] = _classify_resolve_error(e)
             out['error'] = str(e)
@@ -2257,13 +2328,18 @@ def AutoPlay(url, img=None, plot=''):
             if verdict == 'timeout':
                 dead_streak += 1
             elif not direct:
-                if verdict in ('rd_uncached', 'host_dead'):
+                # 'rd_uncached' / 'debrid_only' only mean "this file is not in
+                # the debrid cache" or "this host is debrid-only". Neither says
+                # the host is gone, and both were what made AutoPlay abandon a
+                # release whose working mirror was further down the list. Only a
+                # host that is genuinely dead, or a hung resolver, counts.
+                if verdict in ('host_dead', 'timeout'):
                     dead_streak += 1
                 else:
                     dead_streak = 0
                 addon.log('AUTOPLAY resolve failed [%s] %s: %s' % (verdict, link, err))
             if not direct:
-                note_source_result(url, host, False)
+                note_source_result(url, host, False, verdict)
                 if dead_streak >= DEAD_STREAK_LIMIT:
                     addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
                               % (dead_streak, total - idx - 1))
@@ -2330,15 +2406,18 @@ def AutoPlay(url, img=None, plot=''):
                 _mark_release_finished(url)
                 _clear_playlist_on_exit()
                 break  # file finished naturally: done
-            # user stopped playback (or pressed 0): autoplay is over, and the
-            # release must not slide back into playback either
+            # user stopped playback (or pressed 0): autoplay is over.
+            # Deliberately NOT marked finished and NOT clearing the playlist
+            # here. The replay bug only happens when a file ENDS on its own -
+            # a manual stop already handed control back to the user, so wiping
+            # their playlist (and refusing to let them re-open the release for
+            # the next 3 minutes) bought nothing and read as "the addon is
+            # broken".
             try:
                 if player.isPlaying():
                     player.stop()
             except Exception:
                 pass
-            _mark_release_finished(url)
-            _clear_playlist_on_exit()
             break
 
         if not monitor.abortRequested():
