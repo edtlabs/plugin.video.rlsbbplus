@@ -8,17 +8,34 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.2.2** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.2.17** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 
-Key changes vs upstream 2.1.2 (see `changelog.txt` for details):
+`addon.xml` is the single source of truth for the version. This line is kept in
+sync by `check_version_sync.py`; see "Keeping the version honest" below.
 
-- `cloudflare_mode()` retry wrapper with longer timeouts — fixes listings
-  dying when `post.rlsbb.in` returns 502 or responds slowly
-- RSS fallback (`links_from_feed()`): full post bodies are parsed from the
-  feed's `content:encoded` when site pages fail
+Key changes vs upstream 2.1.2 (see `changelog.txt` for the per-release detail):
+
+- Site-proof scraper: release links are validated by whether they yield a
+  **playable** source, trying the markup the site uses now (`class="host-<name>"`,
+  plain `<p>` tags), then the old `div.postContent` / `div.content` wrappers, then
+  the whole page — the site redesign of October 2026 broke the old containers
+- No poisoned cache: dead release URLs answer with the site homepage, which used
+  to be cached under the release and made it look empty forever; nothing is
+  cached unless the page yields sources that match the requested release
+- AutoPlay: parallel source fetching, per-release source memory
+  (`source_memory.json`), a 25 s per-resolve timeout, cancel on 0/STOP, tracebacks
+  on failure, and a 4-dead-source give-up instead of grinding the list
+- Playback that ends stops instead of replaying, with a Yes/No
+  "resume from HH:MM:SS?" prompt (both can be switched off in settings)
+- Auto-subtitles: site subtitles via Real-Debrid with a bundled unrar, falling
+  back to OpenSubtitles; background service loads the best match on playback start
+- Subtitle cache housekeeping: SRTs older than 7 days are removed at service
+  start and every 6 hours
 - 48-hour on-disk release cache in
   `userdata/addon_data/plugin.video.releaseBB/release-cache/` — cached
   releases open in ~5 s
+- `cloudflare_mode()` retry wrapper with longer timeouts — fixes listings
+  dying when `post.rlsbb.in` returns 502 or responds slowly
 - resolveurl import deferred until a link is actually resolved
 
 ## Installing / updating on the box
@@ -26,12 +43,15 @@ Key changes vs upstream 2.1.2 (see `changelog.txt` for details):
 No repo addons are used. Install a zip manually:
 
 ```bash
-# package from this directory (from the repo root):
-zip -r plugin.video.releaseBB-2.2.2.zip plugin.video.releaseBB \
-    -x "*/__pycache__/*" "*.pyc"
+# package from the repo root. The version comes from addon.xml, never from a
+# typed-in number. Note the `<addon` anchor: a bare search for version= matches
+# the <?xml version="1.0"?> declaration and yields 1.0.
+VERSION=$(sed -n 's/.*<addon[^>]*version="\([^"]*\)".*/\1/p' addon.xml)
+zip -r plugin.video.releaseBB-$VERSION.zip plugin.video.releaseBB \
+    -x "*/__pycache__/*" "*.pyc" "plugin.video.releaseBB/tools/*"
 
-adb push plugin.video.releaseBB-2.2.2.zip /data/local/tmp/
-adb shell "mv /data/local/tmp/plugin.video.releaseBB-2.2.2.zip \
+adb push plugin.video.releaseBB-$VERSION.zip /data/local/tmp/
+adb shell "mv /data/local/tmp/plugin.video.releaseBB-$VERSION.zip \
     /sdcard/Android/data/org.xbmc.kodi/files/.kodi/"
 # then in Kodi: Add-ons > Install from zip file
 ```
@@ -39,6 +59,40 @@ adb shell "mv /data/local/tmp/plugin.video.releaseBB-2.2.2.zip \
 Or push files directly (needs `adb root`, then `chown -R 10108:1078` and
 `chmod` on the addon dir, then `adb unroot` — and re-establish
 `adb forward tcp:8080 tcp:8080` afterwards).
+
+## Keeping the version honest
+
+```bash
+python3 check_version_sync.py
+```
+
+It compares `addon.xml` against the README headline and the newest
+`changelog.txt` entry, fails if a version has been typed into a zip filename in
+the README, and fails if any `changelog.txt` header has no entries under it (the
+stray duplicated headers that used to sit above 2.2.13, 2.2.14 and 2.2.15). A
+version may appear twice only when both entries carry their own bullets — upstream
+really did ship `2.0.3.1` twice. Run it before committing a version bump; it is
+what would have caught the README sitting at 2.2.2 for fourteen releases.
+
+Order of a bump: change `addon.xml`, add the `changelog.txt` entry, update the
+README headline, then run the check.
+
+### It runs automatically
+
+`tools/git-hooks/pre-commit` runs the check on every commit, but only when
+`addon.xml`, `README.md` or `changelog.txt` is staged — code-only commits are
+untouched. It checks the **staged** copies, not the working tree, so a file you
+edited again after staging cannot slip a stale version in.
+
+It is versioned in the repo and activated with `core.hooksPath`, which is a local
+setting, so a fresh clone needs one command:
+
+```bash
+sh tools/git-hooks/install.sh      # idempotent
+```
+
+Bypass when you mean it: `git commit --no-verify`, or
+`SKIP_VERSION_CHECK=1 git commit ...` (which says so in the output).
 
 ## Notes for a future Kodi 22 upgrade
 

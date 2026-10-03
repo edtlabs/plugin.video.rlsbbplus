@@ -642,27 +642,122 @@ def links_from_feed(url, section=None):
 # Importing resolveurl parses 200+ resolver modules and costs ~8s on this box
 # on every directory call, so it is only imported when a link is actually
 # clicked (PlayVideo, AutoPlay, download, settings all import it themselves).
-# This mirrors what valid_url() accepted for the site's posts: a known hoster
-# or a direct video-file URL on any host. Add new hosters here if the site
-# starts posting one that resolveurl supports.
+# This mirrors what valid_url() accepted for the site's posts: a hoster
+# resolveurl can actually resolve, or a direct video-file URL on any host.
+#
+# Two very different kinds of hoster show up on the redesigned site:
+#   * page-style hosts  (usersdrive.com/xxxx.html, frdl.io/xxxx/Film.mkv,
+#     fileq.net/xxxx.html, clicknupload.click/...) - these need a resolver
+#     plugin, so they are only playable if one is installed.
+#   * direct-file hosts (nitroflare.com/view/ID/Film.mvk, turbobit.net/...mkv)
+#     - the URL itself ends in a video extension, which resolveurl's universal
+#     resolver plays even when no dedicated plugin exists.
+# The list below is only the fallback for when resolveurl cannot be imported;
+# when it can, _resolver_knows() asks the real thing which is far more truthful.
 PLAYABLE_HOSTS = (
-    'nitroflare.com', 'rapidgator.net', 'rg.to', 'uploady.io', 'turbobit.net',
-    'gofile.io', 'filespayouts.com', 'filespayout.com', 'youtube.com', 'youtu.be',
+    # resolveurl ships a plugin for these
+    'rapidgator.net', 'rg.to', 'uploady.io', 'dailyuploads.net', 'gofile.io',
+    'filelions.to', 'filemoon.sx', 'voe.sx', 'vidmoly.me', 'savefiles.com',
+    'streamtape.com', 'streamwish.to', 'doodstream.com', 'youtube.com',
+    'youtu.be', 'filespayouts.com', 'filespayout.com',
+    # no plugin, but the site posts direct .mkv/.mp4 URLs for them
+    'nitroflare.com', 'turbobit.net', 'frdl.io', 'frdl.my', 'frdl.by',
+    'fileq.net', 'clicknupload.click', 'clicknupload.red', 'down.mdiaload.com',
+    'uploadao.com', 'mega4upload.net', 'down.fast-down.com', 'multiup.io',
+    'vikingfile.com', 'hexload.com', 'ddownload.com',
 )
 PLAYABLE_EXTS = ('.mkv', '.mp4', '.m4v', '.avi', '.mov', '.ts', '.webm',
                  '.flv', '.wmv', '.mpg', '.mpeg')
+# Upper bound on how many sources one release may contribute. Release pages
+# post 300+ links and most of them are real, so this is a safety net against a
+# runaway page rather than a real limit; AutoPlay stops at the first source
+# that plays, so a long list costs it nothing.
+SOURCE_LIMIT = 400
+
+# Hosts that appear in a release post but never host the video: the NFO/image
+# host the site uploads its release notes and screenshots to, the torrent
+# search engine, and reference/metadata sites the summary links to. They pass
+# the "does resolveurl know this host" test either because a debrid resolver
+# claims them or because they host a direct file, so they need naming here.
+JUNK_HOSTS = (
+    'protected.to',           # nfo.protected.to / img.protected.to
+    'limetorrents.info', 'limetorrents.lol',
+    'imdb.com', 'thetvdb.com', 'tmdb.org', 'tvmaze.com', 'trakt.tv',
+    'rlsdl.com', 'rarbg.to', '1337x.', 'torrent',
+)
+
+
+# host -> can resolveurl resolve it?  None means "not asked yet".
+_RESOLVER_HOST_CACHE = {}
+
+
+def _resolver_knows(host):
+    """Ask the installed resolveurl which hosts it can resolve.
+
+    Much more truthful than guessing: usersdrive/frdl/fileq/mdiaload style
+    page links only play if a plugin is installed for them, and the box's
+    plugin set changes when the user updates the resolver. Returns None when
+    resolveurl cannot be imported (sandbox, resolver disabled), so the caller
+    can fall back to the static list.
+    """
+    h = (host or '').lower()
+    if h.startswith('www.'):
+        h = h[4:]
+    if not h:
+        return False
+    if h in _RESOLVER_HOST_CACHE:
+        return _RESOLVER_HOST_CACHE[h]
+    try:
+        import resolveurl
+        # relevant_resolvers loads every plugin module on first call, which is
+        # slow; do it once and reuse the resulting class list afterwards.
+        if not getattr(_resolver_knows, '_loaded', False):
+            resolveurl.relevant_resolvers('x', include_universal=False,
+                                          include_popups=True,
+                                          include_disabled=True)
+            _resolver_knows._loaded = True
+            _resolver_knows._domains = set()
+            from resolveurl.resolver import ResolveUrl, ResolveGeneric
+            classes = (ResolveUrl.__subclasses__() +
+                       ResolveGeneric.__subclasses__())
+            for cls in classes:
+                for d in (getattr(cls, 'domains', None) or []):
+                    d = str(d).lower()
+                    # A debrid resolver (Real-Debrid, AllDebrid, Torbox...)
+                    # declares domains = ['*'], meaning "I only take my own
+                    # cached links". Treating that as "everything resolves"
+                    # would let every link on the page through.
+                    if d == '*':
+                        continue
+                    _resolver_knows._domains.add(d)
+        doms = _resolver_knows._domains
+        answer = any(h == d or h.endswith('.' + d)
+                     for d in doms)
+    except BaseException:
+        answer = None
+    _RESOLVER_HOST_CACHE[h] = answer
+    return answer
 
 
 def _is_playable(url, host):
-    """Cheap local check: would resolveurl have accepted this link?"""
+    """Would resolveurl have accepted this link? Ask resolveurl when we can."""
     try:
         h = (host or '').lower()
         if h.startswith('www.'):
             h = h[4:]
-        if any(h == d or h.endswith('.' + d) for d in PLAYABLE_HOSTS):
+        # NFO/image/torrent/reference hosts are never the video
+        if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+            return False
+        # universal-resolver behaviour: a direct video file on any host plays
+        # even with no dedicated plugin, and that is how most of the site's
+        # nitroflare/frdl/mdiaload links work.
+        if urlparse(url).path.lower().endswith(PLAYABLE_EXTS):
             return True
-        # universal-resolver behaviour: a direct video file on any host
-        return urlparse(url).path.lower().endswith(PLAYABLE_EXTS)
+        known = _resolver_knows(h)
+        if known is None:
+            # resolveurl unavailable: fall back to the static host list
+            return any(h == d or h.endswith('.' + d) for d in PLAYABLE_HOSTS)
+        return bool(known)
     except BaseException:
         return False
 
@@ -711,60 +806,50 @@ def GetLinks(section, url, img, plot):  # Get Links
             name = '%s S%02dE%02d' % (metadata['title'], metadata['season'], metadata['episode'])
         else:
             name = metadata['title']
-        main = _release_containers(html)
+        # One scraper for both this listing and AutoPlay. They used to filter
+        # differently, which is how the listing and the auto-play list drifted
+        # apart and why one of them could show far fewer sources than the other.
+        sources = collect_sources(html) if html else []
+        addon.log('ReleaseBB: GetLinks listing %d sources' % len(sources))
         links = []
-        for item in main:
-            frames = client.parseDOM(item, 'a', ret='href')
-            for url in frames:
-                host = GetDomain(url)
-                if 'Unknown' in host:
-                    continue
-                # ignore .rar files
-                if any(x in url.lower() for x in ['.rar.', '.zip.', '.iso.']) \
-                        or any(url.lower().endswith(x) for x in ['.rar', '.zip', '.iso']):
-                    continue
-                if any(x in url.lower() for x in ['sample', 'zippyshare']):
-                    continue
-
-                addon.log('******* %s : %s' % (host, url))
-                if _is_playable(url, host):
-                    addon.log('in GetLinks if loop')
-                    title = url.rpartition('/')
-                    title = title[2].replace('.html', '')
-                    title = title.replace('.htm', '')
-                    title = title.replace('.rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
-                    title = title.replace('rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
-                    title = title.replace('www.', '')
-                    title = title.replace('-', ' ')
-                    title = title.replace('_', ' ')
-                    title = title.replace('.', ' ')
-                    title = title.replace('480p', '[COLOR coral][B][I]480p[/B][/I][/COLOR]')
-                    title = title.replace('540p', '[COLOR coral][B][I]540p[/B][/I][/COLOR]')
-                    title = title.replace('720p', '[COLOR gold][B][I]720p[/B][/I][/COLOR]')
-                    title = title.replace('1080p', '[COLOR orange][B][I]1080p[/B][/I][/COLOR]')
-                    title = title.replace('1080i', '[COLOR orange][B][I]1080i[/B][/I][/COLOR]')
-                    title = title.replace('2160p', '[COLOR cyan][B][I]4K[/B][/I][/COLOR]')
-                    title = title.replace('.4K.', '[COLOR cyan][B][I]4K[/B][/I][/COLOR]')
-                    title = title.replace('mkv', '[COLOR gold][B][I]MKV[/B][/I][/COLOR] ')
-                    title = title.replace('avi', '[COLOR pink][B][I]AVI[/B][/I][/COLOR] ')
-                    title = title.replace('mp4', '[COLOR purple][B][I]MP4[/B][/I][/COLOR] ')
-                    host = host.replace('youtube.com', '[COLOR red][B][I]Movie Trailer[/B][/I][/COLOR]')
-                    if 'railer' in host:
-                        title = host + ' : ' + title
-                        metadata_json = json.dumps(metadata) if metadata else None
-                        addon.add_directory(
-                            {'mode': 'PlayVideo', 'url': url, 'metadata': metadata_json, 'img': img, 'title': name,
-                             'plot': plot},
-                            {'title': title, 'plot': plot},
-                            [(control.lang(32007).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
-                             (control.lang(32008).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-                             (control.lang(32009).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
-                            img=img, fanart=FANART, is_folder=False)
-                    else:
-                        links.append((host, title, url, name))
+        for url, host in sources:
+            addon.log('******* %s : %s' % (host, url))
+            title = url.rpartition('/')
+            title = title[2].replace('.html', '')
+            title = title.replace('.htm', '')
+            title = title.replace('.rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
+            title = title.replace('rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
+            title = title.replace('www.', '')
+            title = title.replace('-', ' ')
+            title = title.replace('_', ' ')
+            title = title.replace('.', ' ')
+            title = title.replace('480p', '[COLOR coral][B][I]480p[/B][/I][/COLOR]')
+            title = title.replace('540p', '[COLOR coral][B][I]540p[/B][/I][/COLOR]')
+            title = title.replace('720p', '[COLOR gold][B][I]720p[/B][/I][/COLOR]')
+            title = title.replace('1080p', '[COLOR orange][B][I]1080p[/B][/I][/COLOR]')
+            title = title.replace('1080i', '[COLOR orange][B][I]1080i[/B][/I][/COLOR]')
+            title = title.replace('2160p', '[COLOR cyan][B][I]4K[/B][/I][/COLOR]')
+            title = title.replace('.4K.', '[COLOR cyan][B][I]4K[/B][/I][/COLOR]')
+            title = title.replace('mkv', '[COLOR gold][B][I]MKV[/B][/I][/COLOR] ')
+            title = title.replace('avi', '[COLOR pink][B][I]AVI[/B][/I][/COLOR] ')
+            title = title.replace('mp4', '[COLOR purple][B][I]MP4[/B][/I][/COLOR]')
+            host = host.replace('youtube.com', '[COLOR red][B][I]Movie Trailer[/B][/I][/COLOR]')
+            if 'railer' in host:
+                title = host + ' : ' + title
+                metadata_json = json.dumps(metadata) if metadata else None
+                addon.add_directory(
+                    {'mode': 'PlayVideo', 'url': url, 'metadata': metadata_json, 'img': img, 'title': name,
+                     'plot': plot},
+                    {'title': title, 'plot': plot},
+                    [(control.lang(32007).encode('utf-8'),
+                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                     (control.lang(32008).encode('utf-8'),
+                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                     (control.lang(32009).encode('utf-8'),
+                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                    img=img, fanart=FANART, is_folder=False)
+            else:
+                links.append((host, title, url, name))
 
         if control.setting('test.links') == 'true':
             threads = []
@@ -1402,42 +1487,51 @@ def _fragments_with_sources(fragments):
 
 
 def _release_containers(html):
-    """HTML fragments that hold a release's source links.
+    """HTML fragments that hold a release's source links, best first.
 
-    The site keeps moving its markup: the release body was a div.postContent,
-    then div.content blocks, and on the current article pages the links sit in
-    bare <p> tags marked class="host-<name>", while the only div.content
-    elements left are the sidebar comment boxes. Try each shape in order of
-    how much we trust it and stop at the first one that yields real sources.
+    The site keeps moving its markup, and on a current release page the links
+    are spread over TWO places:
+
+      1. the post body (div.entry-content / div.postContent) - the links the
+         site posts itself, marked class="host-<name>";
+      2. the comment thread - the site's own bot reposts every mirror there as
+         plain "host: <url>" lines, which is where most of the extra links
+         live (a typical page has ~25 in the body and several hundred in the
+         comments).
+
+    v2.2.16 scraped ONLY the anchors the site marks (class="host-<name>").
+    That was the regression: a page carries hundreds of links and the site
+    marks about a dozen, so ~90% of the real sources were thrown away and
+    AutoPlay saw ~20 links instead of the hundreds it used to.
+
+    So we return both regions, body first, and let the ordering in
+    collect_sources() prefer the site's own links over comment reposts. If the
+    theme changes again and neither region matches, fall back to the whole
+    page: the per-link filters and _is_playable() still drop navigation, NFO,
+    image and profile links, so a whole-page scan is safe, just less precise.
     """
-    # 1. anchors the site marks itself: class="host-nitroflare rls-id-..."
+    body, extra = [], []
+    # 1. the post body across the themes the site has used
+    for cls in ('entry-content', 'postContent', 'post-content'):
+        try:
+            body += [i.content for i in
+                     dom.parse_dom(html, 'div', {'class': cls}) if i.content]
+        except Exception:
+            pass
+    # 2. the comment boxes: div.content holds each comment body
     try:
-        marked = re.findall(r'<a\b[^>]*\bclass="[^"]*\bhost-[^"]*"[^>]*>.*?</a>',
-                            html, re.I | re.S)
-    except Exception:
-        marked = []
-    good = _fragments_with_sources(marked)
-    if good:
-        return good
-    # 2. the container the RSS wrapper puts around a post body
-    try:
-        fragments = [i for i in client.parseDOM(html, 'div', {'class': 'postContent'}) if i]
-    except Exception:
-        fragments = []
-    good = _fragments_with_sources(fragments)
-    if good:
-        return good
-    # 3. div.content blocks - on older pages these carried the sources
-    try:
-        fragments += [i.content for i in
-                      dom.parse_dom(html, 'div', {'class': re.compile('content')}) if i]
+        extra += [i.content for i in
+                  dom.parse_dom(html, 'div', {'class': re.compile('content')}) if i]
     except Exception:
         pass
-    good = _fragments_with_sources(fragments)
-    if good:
-        return good
-    # 4. nothing recognisable: scan the whole page. The per-link filters and
-    #    _is_playable() still drop navigation, NFO and profile links.
+    # keep only fragments that really contain a playable source: the sidebar
+    # comment boxes are full of author/profile links and would otherwise look
+    # like "the release container" and then yield nothing
+    good_body = _fragments_with_sources(body)
+    good_extra = _fragments_with_sources(extra)
+    if good_body or good_extra:
+        return good_body + good_extra
+    # 3. nothing recognisable: the whole page
     addon.log('ReleaseBB: no release container matched, scanning the whole page')
     return [html]
 
@@ -1450,8 +1544,8 @@ def collect_sources(html):
     # counters per filter stage: the site changes shape now and then, and
     # "no sources found" with no explanation is impossible to debug from a log
     stats = {'hrefs': 0, 'unknown_host': 0, 'internal': 0, 'archive': 0,
-             'dupe': 0, 'not_playable': 0}
-    for item in main:
+             'junk': 0, 'dupe': 0, 'not_playable': 0, 'body': 0}
+    for rank, item in enumerate(main):
         for link in client.parseDOM(item, 'a', ret='href'):
             stats['hrefs'] += 1
             host = GetDomain(link)
@@ -1471,7 +1565,19 @@ def collect_sources(html):
             if any(low.endswith(x) for x in ['.rar', '.zip', '.iso']):
                 stats['archive'] += 1
                 continue
-            if link in seen:
+            # images and other static assets the post body links to
+            if re.search(r'\.(?:jpe?g|png|gif|webp|bmp|svg)(?:\?|$)', low):
+                stats['junk'] += 1
+                continue
+            # the same file posted twice as /Name.mkv and /Name.mkv.html
+            clean = low.split('?')[0]
+            if clean.endswith('.html'):
+                clean = clean[:-5]
+            # mirrors of the same file differ only by a directory token, so
+            # dedupe on (host, filename) - otherwise one release fills the
+            # list with five copies of the same nitroflare/rapidgator pair
+            key = (host, clean.rsplit('/', 1)[-1])
+            if link in seen or key in seen:
                 stats['dupe'] += 1
                 continue
             # only links a resolver (or a direct video file) can actually handle
@@ -1479,12 +1585,17 @@ def collect_sources(html):
                 stats['not_playable'] += 1
                 continue
             seen.add(link)
-            sources.append((link, host))
+            seen.add(key)
+            sources.append((link, host, rank))
     addon.log('ReleaseBB: link filter %s -> %d sources' % (stats, len(sources)))
-    # keep the best candidates: 1080p/720p first, unknown next, capped so a
-    # single release can never produce a 100+ source slog again
-    sources = sorted(sources, key=lambda s: (_quality_tier(s[0]),))
-    return sources[:30]
+    # Order matters as much as the count: the links the site posts itself
+    # (rank 0, the post body) are tried before the mirrors the bot reposts in
+    # the comments, then 1080p/720p before lower qualities. The cap is
+    # deliberately generous - a release page really does post hundreds of
+    # links and AutoPlay walks them in this order, stopping at the first one
+    # that plays, so a long list costs it nothing.
+    sources = sorted(sources, key=lambda s: (_quality_tier(s[0]), s[2]))
+    return [(link, host) for link, host, _rank in sources[:SOURCE_LIMIT]]
 
 
 AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
