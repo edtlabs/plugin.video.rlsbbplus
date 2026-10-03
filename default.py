@@ -1704,6 +1704,76 @@ def register_filespayouts_resolver():
 AUTOPLAY_CANCEL_FILE = os.path.join(control.dataPath, 'autoplay_cancel')
 # touched while AutoPlay drives playback, so the service can stay out of it
 AUTOPLAY_ACTIVE_FILE = os.path.join(control.dataPath, 'autoplay_active')
+# per-release "this one is finished" markers. See _finish_release().
+AUTOPLAY_DONE_DIR = os.path.join(control.dataPath, 'autoplay_done')
+# How long a finished release refuses to start again. Kodi can re-enter the
+# AUTOPLAY entry within a second or two of the video ending (see
+# _clear_playlist_on_exit), so this only has to outlast that - but it is kept
+# generous so a double-tap on the listing cannot restart it either.
+AUTOPLAY_DONE_TTL = 180
+
+# A finished release must stay finished.
+#
+# This is the actual cause of "the video replays when it ends". An AutoPlay run
+# builds a playlist that holds exactly ONE entry - the AUTOPLAY directory item
+# itself. When the video ends, Kodi advances that playlist to the next item,
+# finds the same AUTOPLAY entry, and runs it again from source 1, which starts
+# the same release over. Stopping playback by hand did not help either: Kodi
+# still had the entry queued and would advance into it again.
+#
+# Two defences, because either alone leaves a gap:
+#   1. _clear_playlist_on_exit() empties the playlist when AutoPlay finishes,
+#      so there is nothing left for Kodi to advance into.
+#   2. the done-marker makes a re-entry within AUTOPLAY_DONE_TTL refuse to
+#      play, which also covers the case where Kodi re-enters faster than we
+#      can clear the playlist.
+
+
+def _autoplay_done_path(url):
+    slug = _slug_from_url(url) or re.sub(r'[^a-zA-Z0-9_-]', '_', str(url))[-100:]
+    return os.path.join(AUTOPLAY_DONE_DIR, str(slug)[:120] + '.done')
+
+
+def _autoplay_recently_finished(url):
+    """True when this release just finished and must not start again."""
+    try:
+        path = _autoplay_done_path(url)
+        if not os.path.isfile(path):
+            return False
+        age = time.time() - os.path.getmtime(path)
+        return age < AUTOPLAY_DONE_TTL
+    except Exception:
+        return False
+
+
+def _mark_release_finished(url):
+    """Record that this release is done, so it cannot immediately replay."""
+    try:
+        if not os.path.isdir(AUTOPLAY_DONE_DIR):
+            os.makedirs(AUTOPLAY_DONE_DIR)
+        with open(_autoplay_done_path(url), 'w') as fh:
+            fh.write(str(time.time()))
+    except Exception as e:
+        addon.log('AUTOPLAY: could not write done-marker: %s' % e)
+
+
+def _clear_playlist_on_exit():
+    """Empty the playlist so Kodi cannot advance back into the AUTOPLAY entry.
+
+    Without this, ending a video during an AutoPlay run replays the release:
+    the playlist holds only the AUTOPLAY item, so "next" is the same item.
+    Best effort - it must never raise, because it runs on the exit path.
+    """
+    for method, params in (
+            ('Player.Stop', {}),
+            ('Playlist.Clear', {'playlistid': 1}),
+            ('Playlist.Clear', {'playlistid': 0})):
+        try:
+            xbmc.executeJSONRPC(json.dumps({
+                'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}))
+        except Exception:
+            pass
+    addon.log('AUTOPLAY: playback stopped and playlist cleared (no replay)')
 
 
 def _write_autoplay_cancel():
@@ -1984,6 +2054,23 @@ def AutoPlay(url, img=None, plot=''):
         control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] something is already playing', NAME, ICON, 4000)
         return
 
+    # Second line of defence against the replay: if this release finished a
+    # moment ago, refuse to start it again. Kodi can re-run this exact route
+    # within a second of the video ending, and clearing the playlist is not
+    # always fast enough to win that race.
+    if _autoplay_recently_finished(url):
+        addon.log('AUTOPLAY: %s already finished - refusing to replay it' % url)
+        try:
+            control.content(int(sys.argv[1]), 'videos')
+            control.directory(int(sys.argv[1]), True, False, False)
+        except BaseException:
+            pass
+        try:
+            _clear_playlist_on_exit()
+        except BaseException:
+            pass
+        return
+
     monitor = xbmc.Monitor()
     player = AutoPlayPlayer()
     # flag file lets the keymap / other processes cancel a running loop
@@ -2174,22 +2261,29 @@ def AutoPlay(url, img=None, plot=''):
                 monitor.waitForAbort(0.5)
 
             if player.ended and not player.cancel_requested:
-                # A finished file must STAY finished. Without this explicit
-                # stop, Kodi hands control back to the playlist - which during
-                # an AutoPlay run holds only the AUTOPLAY entry - and starts
-                # the very same release again ("the video replays when it ends").
+                # A finished file must STAY finished. Kodi hands control back to
+                # the playlist when a stream ends, and during an AutoPlay run
+                # that playlist holds only the AUTOPLAY entry - so "next" is the
+                # same release and it starts over ("the video replays when it
+                # ends"). Stop AND clear the playlist, then mark the release
+                # done so a fast re-entry cannot start it either.
                 try:
                     if player.isPlaying():
                         player.stop()
                 except Exception:
                     pass
+                _mark_release_finished(url)
+                _clear_playlist_on_exit()
                 break  # file finished naturally: done
-            # user stopped playback (or pressed 0): autoplay is over
+            # user stopped playback (or pressed 0): autoplay is over, and the
+            # release must not slide back into playback either
             try:
                 if player.isPlaying():
                     player.stop()
             except Exception:
                 pass
+            _mark_release_finished(url)
+            _clear_playlist_on_exit()
             break
 
         if not monitor.abortRequested():
@@ -2484,6 +2578,13 @@ elif mode == 'autoplay_cancel':
     _write_autoplay_cancel()
     try:
         xbmc.Player().stop()
+    except Exception:
+        pass
+    # Pressing 0/STOP means "I am done with this release". Clearing the
+    # playlist stops Kodi from advancing back into the AUTOPLAY entry and
+    # starting the same release again after the stop.
+    try:
+        _clear_playlist_on_exit()
     except Exception:
         pass
     control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopping...', NAME, ICON, 2000)

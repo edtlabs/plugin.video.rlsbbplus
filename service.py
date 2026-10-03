@@ -338,7 +338,57 @@ RESUME_MIN_ELAPSED = 60        # s - below this there is nothing worth resuming
 RESUME_MIN_REMAINING = 120     # s - must be this far from the end to count as
                                #     "stopped prematurely" rather than finished
 REPLAY_GUARD_WINDOW = 20       # s - same file restarting this soon = a replay
+REPLAY_GUARD_SECONDS = 30      # s - a "restart" already past this is a new play
 RESUME_PROMPT_TIMEOUT = 30     # s - the yes/no dialog closes itself
+
+
+def _release_key(url):
+    """The release a link belongs to, as comparable words.
+
+    Two links are the same release when their filenames share most words, so a
+    replay that lands on a different mirror (AutoPlay re-walks its list) still
+    matches, while a genuinely different release does not.
+    """
+    try:
+        name = (url or '').split('?')[0].rsplit('/', 1)[-1]
+        name = re.sub(r'\.html?$', '', name, flags=re.I)
+        # drop the host-side id segment: /view/ABC123/Film.mkv -> Film.mkv
+        words = [w for w in re.split(r'[^a-z0-9]+', name.lower()) if len(w) >= 3]
+        return set(words)
+    except Exception:
+        return set()
+
+
+def _same_release(a, b):
+    """Do two stream URLs point at the same release?"""
+    ka, kb = _release_key(a), _release_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    # a different episode of the same show is a DIFFERENT release, full stop:
+    # S2026E167 and S2026E168 share every other word of the filename and are
+    # two different videos, so word overlap alone must not merge them
+    ea, eb = _episode_of(a), _episode_of(b)
+    if ea and eb and ea != eb:
+        return False
+    shared = len(ka & kb)
+    return shared >= max(2, int(min(len(ka), len(kb)) * 0.6))
+
+
+# Season/episode tokens say WHICH episode a release is. One character changes
+# the release completely, so they are compared exactly rather than by overlap.
+_EPISODE_RE = re.compile(r's\d+e\d+')
+
+
+def _episode_of(url):
+    """The season/episode token in a stream URL's filename, if any."""
+    try:
+        name = (url or '').split('?')[0].rsplit('/', 1)[-1].lower()
+        m = _EPISODE_RE.search(name)
+        return m.group(0) if m else ''
+    except Exception:
+        return ''
 
 
 def _hhmmss(seconds):
@@ -490,11 +540,16 @@ class RBBPlayer(xbmc.Player):
         self.pending_resume = (path, elapsed, total, self._title or os.path.basename(path))
 
     def _replay_guard(self):
-        """Stop the same file from silently starting again right after it ended.
+        """Stop the same release from silently starting again right after it ended.
 
         An AutoPlay run leaves the playlist holding only the AUTOPLAY entry, and
         Kodi can hand control back to it when a stream finishes, which replays
         the very same release. This catches that whatever caused it.
+
+        Matching is on the release NAME, not the exact URL: when AutoPlay is
+        re-entered it walks its source list again, and source memory may put a
+        different mirror first, so an exact-URL comparison missed the common
+        case where the release came back on a different link.
         """
         if (ADDON.getSetting('replay.guard') or 'true') != 'true':
             return
@@ -503,14 +558,34 @@ class RBBPlayer(xbmc.Player):
         try:
             if not self.isPlayingVideo():
                 return
-            if self.getPlayingFile() != self._path:
+            now = self.getPlayingFile() or ''
+            if not now:
                 return
-            if float(self.getTime() or 0.0) > 30:
+            if not _same_release(now, self._path):
+                return
+            if float(self.getTime() or 0.0) > REPLAY_GUARD_SECONDS:
                 return  # this is a genuine restart elsewhere, not a replay
             log('replay guard: %s restarted right after ending - stopping it'
-                % os.path.basename(self._path), xbmc.LOGWARNING)
+                % os.path.basename(now), xbmc.LOGWARNING)
             self._ended_at = 0.0
+            self._clear_playlist()
             self.stop()
+        except Exception:
+            pass
+
+    def _clear_playlist(self):
+        """Empty the playlist so Kodi cannot advance into the AUTOPLAY entry.
+
+        The replay is a playlist problem: after AutoPlay finishes, the playlist
+        still holds the lone AUTOPLAY directory item, so Kodi's "advance to next
+        item" runs it again from source 1.
+        """
+        try:
+            import json
+            for playlistid in (1, 0):
+                xbmc.executeJSONRPC(json.dumps({
+                    'jsonrpc': '2.0', 'id': 1, 'method': 'Playlist.Clear',
+                    'params': {'playlistid': playlistid}}))
         except Exception:
             pass
 
