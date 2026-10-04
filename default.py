@@ -2029,8 +2029,15 @@ def note_source_result(url, host, ok, verdict=None):
 
 
 def order_sources_by_memory(url, sources):
-    """Reorder (link, host) tuples: remembered winner first, dead hosts last,
-    everything else keeps the quality order AutoPlay already had."""
+    """Reorder (link, host) tuples within each quality tier: remembered winner
+    first, dead hosts last.
+
+    QUALITY STAYS THE PRIMARY KEY. The tier leads the sort key and memory only
+    reorders links of the SAME quality. Promoting a remembered host across
+    quality boundaries is what made a 480p upload win over a 1080p one on the
+    same page - "which host worked last time" must never outrank "which file
+    is in HD".
+    """
     try:
         if control.setting('autoplay.memory') == 'false':
             return sources
@@ -2042,11 +2049,12 @@ def order_sources_by_memory(url, sources):
 
         def rank(item):
             link, host = item
+            tier = _quality_tier(link)
             if host == best:
-                return (0, _quality_tier(link))
+                return (tier, 0)
             if fails.get(host, 0) >= SOURCE_MEMORY_FAIL_LIMIT:
-                return (2, _quality_tier(link))
-            return (1, _quality_tier(link))
+                return (tier, 2)
+            return (tier, 1)
 
         ordered = sorted(sources, key=rank)
         if ordered and sources and ordered[0] != sources[0]:
@@ -2360,13 +2368,20 @@ def AutoPlay(url, img=None, plot=''):
                 # indistinguishable from a run that never started
                 addon.log('AUTOPLAY: cancelled before any source was fetched')
             return
-        order = sorted(range(len(raw)), key=lambda i: (_reachable(raw[i][1]),
-                                                            _quality_tier(raw[i][0]), i))
-        # Hosts we have no resolver plugin for are kept in the list (the user
-        # can see everything the page posted) but tried LAST, within their own
-        # quality band. Trying them costs a debrid round trip each and always
-        # ends in "no resolver claims", so reaching one means every reachable
-        # mirror on the page has already failed.
+        # QUALITY FIRST. The site's own 1080p/720p uploads are tried before
+        # lower qualities, and a longer list must never change which link
+        # plays first - so the tier is the primary key and the page's own
+        # order breaks ties within a tier.
+        #
+        # Reachability is only a TIEBREAKER inside a tier. It must not
+        # outrank quality: sorting by it first exhausts every reachable host
+        # (including its 480p uploads) before an unreachable 1080p mirror is
+        # ever reached, which is exactly "it gave me the low quality one
+        # first". Within one quality band, trying a host we can actually
+        # resolve before one we cannot is still the cheaper order.
+        order = sorted(range(len(raw)),
+                       key=lambda i: (_quality_tier(raw[i][0]),
+                                      _reachable(raw[i][1]), i))
         sources = [raw[i] for i in order]
         # the host that really played last time goes first (see SOURCE_MEMORY)
         sources = order_sources_by_memory(url, sources)

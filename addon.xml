@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.releaseBB" version="2.2.21" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
+<addon id="plugin.video.releaseBB" version="2.2.22" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,12 @@
     <twitter>https://twitter.com/bugatsinho</twitter>
     <repo>https://bugatsinho.github.io/repo/</repo>
     <email>bugatsinho@protonmail.com</email>
-    <news>+ [B][COLOR lime]2.2.21[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.2.22[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
+- FIXED "it gave me the low quality video first". 2.2.21's own ordering change caused this: host reachability was made the PRIMARY sort key, so every host the box can resolve was tried to the end - including its 480p uploads - before a single unreachable 1080p mirror was reached. Quality is the primary key again, exactly as originally specified; reachability only breaks ties WITHIN one quality band
+- source memory had the same flaw and is fixed too: a remembered "this host worked last time" could promote that host's 480p above a 1080p from anywhere else on the page. Memory now only reorders links of the SAME quality
+- verified against the live Diners page: the attempt order is now all eleven 1080p links, then the 720p links, then the rest. Before this fix the 480p sat at positions 10-12 and the 1080p only started at 13
+
++ [B][COLOR lime]2.2.21[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
 - FIXED "there is a whole page of links but I only see 27". Measured on the box: the page hands the scraper 238 hrefs and 135 were being thrown away by one filter that dropped any host with no installed resolver plugin. frdl/usersdrive/fileq/mdiaload/clicknupload are most of a release's mirrors, so the list was cut to 26 before you saw it. Diners now lists 67
 - links are no longer hidden for that reason - only real non-sources (images, .rar/.zip, the site's own NFO and torrent links, the broadcaster's own page, and the comment form's "#respond" anchors) are dropped. AutoPlay tries the hosts nothing can resolve LAST instead, so they never cost a normal run a debrid round trip. Measured live on the box: 26 -> 64 sources, all real mirrors
 - FIXED "I press stop and it plays the same episode again, just not in HD". The cancel flag file was deleted the first time AutoPlay read it, so the stop registered once and the next pass carried on to the next mirror. An explicit stop now latches for the rest of the run
