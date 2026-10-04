@@ -732,6 +732,9 @@ JUNK_HOSTS = (
     'limetorrents.info', 'limetorrents.lol',
     'imdb.com', 'thetvdb.com', 'tmdb.org', 'tvmaze.com', 'trakt.tv',
     'rlsdl.com', 'rarbg.to', '1337x.', 'torrent',
+    # the broadcaster's own "watch this episode" page, linked for reference.
+    # Not a source, and it has no file behind it.
+    'foodnetwork.com',
 )
 
 
@@ -785,6 +788,23 @@ def _resolver_knows(host):
         answer = None
     _RESOLVER_HOST_CACHE[h] = answer
     return answer
+
+
+def _reachable(host):
+    """Sort key: 0 when something on the box can actually resolve this host.
+
+    Used to order the AutoPlay attempt list, NOT to decide what the user gets
+    to see. resolveurl says None when it cannot be imported at all (sandbox,
+    resolver disabled) - treat that as reachable so the sort degrades to plain
+    quality order instead of burying everything.
+    """
+    h = (host or '').lower()
+    if h.startswith('www.'):
+        h = h[4:]
+    try:
+        return 0 if _resolver_knows(h) is not False else 1
+    except Exception:
+        return 0
 
 
 def _is_playable(url, host):
@@ -1592,11 +1612,18 @@ def collect_sources(html):
     # counters per filter stage: the site changes shape now and then, and
     # "no sources found" with no explanation is impossible to debug from a log
     stats = {'hrefs': 0, 'unknown_host': 0, 'internal': 0, 'archive': 0,
-             'junk': 0, 'dupe': 0, 'not_playable': 0, 'body': 0}
+             'junk': 0, 'dupe': 0, 'no_resolver': 0, 'not_a_url': 0,
+             'body': 0}
     for rank, item in enumerate(main):
         for link in client.parseDOM(item, 'a', ret='href'):
             stats['hrefs'] += 1
             host = GetDomain(link)
+            # the post body and the comment thread carry form actions and
+            # in-page anchors ("#respond") that used to be scraped as if they
+            # were source links - they resolve to nothing
+            if not link.startswith(('http://', 'https://')):
+                stats['not_a_url'] = stats.get('not_a_url', 0) + 1
+                continue
             if 'Unknown' in host:
                 stats['unknown_host'] += 1
                 continue
@@ -1628,10 +1655,22 @@ def collect_sources(html):
             if link in seen or key in seen:
                 stats['dupe'] += 1
                 continue
-            # only links a resolver (or a direct video file) can actually handle
-            if not _is_playable(link, host):
-                stats['not_playable'] += 1
+            # DO NOT drop a link just because no resolver plugin is installed
+            # for its host. That filter is what cut this release from the 238
+            # links the page really has down to 26 - frdl/usersdrive/fileq/
+            # mdiaload/clicknupload are most of a release's mirrors, and the
+            # box simply has no plugin for them today. The user's own list
+            # must show what the site posted. Whether a host is reachable is
+            # an AutoPlay ORDERING question (see _reachable), not a
+            # visibility one.
+            h = (host or '').lower()
+            if h.startswith('www.'):
+                h = h[4:]
+            if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+                stats['junk'] += 1
                 continue
+            stats['no_resolver'] = stats.get('no_resolver', 0) + \
+                (0 if _resolver_knows(h) else 1)
             seen.add(link)
             seen.add(key)
             sources.append((link, host, rank))
@@ -1805,7 +1844,7 @@ def _mark_release_finished(url):
         addon.log('AUTOPLAY: could not write done-marker: %s' % e)
 
 
-def _clear_playlist_on_exit():
+def _clear_playlist_on_exit(why=''):
     """Empty the playlist so Kodi cannot advance back into the AUTOPLAY entry.
 
     Without this, ending a video during an AutoPlay run replays the release:
@@ -1821,7 +1860,8 @@ def _clear_playlist_on_exit():
                 'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}))
         except Exception:
             pass
-    addon.log('AUTOPLAY: playback stopped and playlist cleared (no replay)')
+    addon.log('AUTOPLAY: playback stopped and playlist cleared (no replay)%s'
+              % (': ' + why if why else ''))
 
 
 def _write_autoplay_cancel():
@@ -1838,9 +1878,34 @@ def _write_autoplay_cancel():
 
 def _autoplay_cancel_check(self):
     """True if the user asked autoplay to stop (0/STOP key, flag file, or a
-    dialog currently on screen)."""
-    if self.cancel_requested:
+    dialog currently on screen).
+
+    An explicit stop LATCHES for the rest of the run. It has to: the cancel
+    flag file is deleted the first time it is seen, so without a latch the
+    very next loop iteration read a missing file, decided "not cancelled",
+    and started the next mirror of the very episode the user had just
+    stopped. That was the "I press stop and it plays the same episode again,
+    only not in HD" report - it was this loop marching on, not a replay.
+    """
+    if getattr(self, 'cancel_latched', False):
         return True
+    if self.cancel_requested:
+        self.cancel_latched = True
+        return True
+    try:
+        if os.path.exists(AUTOPLAY_CANCEL_FILE):
+            try:
+                os.remove(AUTOPLAY_CANCEL_FILE)
+            except OSError:
+                pass
+            self.cancel_latched = True
+            addon.log('AUTOPLAY: stop requested - cancelling this run')
+            return True
+    except Exception:
+        pass
+    # A dialog on screen means the user is doing something else: treat it as a
+    # cancel for THIS pass only. Deliberately not latched, or any stray dialog
+    # would abandon the whole release.
     try:
         if xbmc.getCondVisibility('Window.IsModal(DialogConfirm.xml) | '
                                   'Window.IsModal(DialogSelect.xml) | '
@@ -1849,21 +1914,12 @@ def _autoplay_cancel_check(self):
             return True
     except Exception:
         pass
-    try:
-        if os.path.exists(AUTOPLAY_CANCEL_FILE):
-            try:
-                os.remove(AUTOPLAY_CANCEL_FILE)
-            except OSError:
-                pass
-            return True
-    except Exception:
-        pass
     return False
 
 
-# Hard cap on the AutoPlay source-list fetch (parallel feed + article page).
-# Generous because the site is slow at times, but finite: after this the loop
-# gives up on the listing instead of leaving the progress dialog up forever.
+# Hard wall-clock cap on the source-list fetch, so a hung request can never
+# leave the progress dialog up forever. Not a speed feature - just a hang
+# guard, the same job RESOLVE_TIMEOUT does for a single resolver.
 FETCH_TIMEOUT = 180
 
 # Hard cap on a single resolver attempt, in seconds. A resolver that hangs
@@ -2127,6 +2183,9 @@ class AutoPlayPlayer(xbmc.Player):
         self.stopped = False
         self.ended = False
         self.cancel_requested = False
+        # set the first time the user asks us to stop; never cleared again
+        # during the run (see _autoplay_cancel_check)
+        self.cancel_latched = False
 
     def onAVStarted(self):
         self.av_started = True
@@ -2242,54 +2301,49 @@ def AutoPlay(url, img=None, plot=''):
     except OSError:
         pass
     try:
-        # Source-list fetch, fastest route first:
+        # Source-list fetch, deliberately simple again:
         #  1. the same 48 h on-disk cache the release browser writes -> instant
-        #  2. the RSS feed AND the article page fetched IN PARALLEL. The feed
-        #     is normally the quick answer and the article page the slow
-        #     fallback; running both at once removes the sequential round trip
-        #     (feed, then page only if the feed missed). First usable result
-        #     wins, feed still preferred when both are ready.
-        #  3. the winner is written back to that cache, so the next AutoPlay
-        #     (and the browser) open instantly.
-        # The fetchers are daemon threads and the wait below polls every 0.5 s,
-        # so pressing 0/STOP cancels immediately even mid-fetch - the progress
-        # dialog used to stay stuck on screen for minutes.
+        #  2. otherwise fetch the release page, once, straight through
+        #  3. write the result back to that cache, so the next AutoPlay (and
+        #     the browser) open instantly.
+        #
+        # The parallel "fetch the feed and the page at once, first usable
+        # result wins" machinery is gone. It bought a couple of seconds on a
+        # listing the user opens once, and it made this path much harder to
+        # reason about. One fetch, one answer.
+        #
+        # The fetch still runs on a daemon thread so the wait below can poll
+        # every 0.5 s: pressing 0/STOP cancels immediately even mid-fetch, and
+        # the progress dialog can never get stuck on screen.
         html = read_release_cache(url)
         if html:
             addon.log('AUTOPLAY: source list served from cache')
         else:
-            fetch_box = {}
+            result = {}
 
-            def _fetch_worker(key, func):
+            def _fetch():
                 try:
-                    fetch_box[key] = func()
+                    result['html'] = cloudflare_mode(url)
                 except BaseException as e:
-                    addon.log('AUTOPLAY fetch (%s) failed: %s' % (key, e))
+                    addon.log('AUTOPLAY page fetch failed: %s' % e)
 
-            threads = []
-            # The article page is the ONLY source of links now. The RSS feed
-            # carries just the post summary (5 KB for a release whose page is
-            # 171 KB), which is why listings collapsed to a dozen links.
-            for key, func in (('page', lambda: cloudflare_mode(url)),):
-                t = threading.Thread(target=_fetch_worker, args=(key, func))
-                t.daemon = True
-                t.start()
-                threads.append(t)
+            t = threading.Thread(target=_fetch)
+            t.daemon = True
+            t.start()
             dots = 0
             deadline = time.time() + FETCH_TIMEOUT
             while time.time() < deadline:
                 if monitor.abortRequested() or _autoplay_cancel_check(player):
                     cancelled = True
                     break
-                html = fetch_box.get('page')
-                if html and not _is_thin_excerpt(html):
+                if 'html' in result:
                     break
-                if not any(t.is_alive() for t in threads):
-                    break  # finished and produced nothing usable
+                if not t.is_alive():
+                    break  # finished, with or without an answer
                 dots = (dots % 3) + 1
                 _progress(0, 'Fetching sources' + '.' * dots)
                 monitor.waitForAbort(0.5)
-            html = fetch_box.get('page')
+            html = result.get('html')
             if html and _is_thin_excerpt(html):
                 # a truncated article page would cache as a near-empty release
                 addon.log('AUTOPLAY: article page for %s is only %d bytes - '
@@ -2306,7 +2360,13 @@ def AutoPlay(url, img=None, plot=''):
                 # indistinguishable from a run that never started
                 addon.log('AUTOPLAY: cancelled before any source was fetched')
             return
-        order = sorted(range(len(raw)), key=lambda i: (_quality_tier(raw[i][0]), i))
+        order = sorted(range(len(raw)), key=lambda i: (_reachable(raw[i][1]),
+                                                            _quality_tier(raw[i][0]), i))
+        # Hosts we have no resolver plugin for are kept in the list (the user
+        # can see everything the page posted) but tried LAST, within their own
+        # quality band. Trying them costs a debrid round trip each and always
+        # ends in "no resolver claims", so reaching one means every reachable
+        # mirror on the page has already failed.
         sources = [raw[i] for i in order]
         # the host that really played last time goes first (see SOURCE_MEMORY)
         sources = order_sources_by_memory(url, sources)
@@ -2379,6 +2439,13 @@ def AutoPlay(url, img=None, plot=''):
                     except:
                         pass
                 addon.log('AUTOPLAY never started: %s' % link)
+                # Ask again here rather than only at the top of the next
+                # pass: this is where a stop pressed while the source was
+                # still spinning up used to fall through into "try the next
+                # mirror", which is the non-HD replay the user reported.
+                if monitor.abortRequested() or _autoplay_cancel_check(player):
+                    cancelled = True
+                    break
                 continue  # skip to next source
 
             played = True
@@ -2407,17 +2474,17 @@ def AutoPlay(url, img=None, plot=''):
                 _clear_playlist_on_exit()
                 break  # file finished naturally: done
             # user stopped playback (or pressed 0): autoplay is over.
-            # Deliberately NOT marked finished and NOT clearing the playlist
-            # here. The replay bug only happens when a file ENDS on its own -
-            # a manual stop already handed control back to the user, so wiping
-            # their playlist (and refusing to let them re-open the release for
-            # the next 3 minutes) bought nothing and read as "the addon is
-            # broken".
             try:
                 if player.isPlaying():
                     player.stop()
             except Exception:
                 pass
+            # Empty the playlist anyway. During an AutoPlay run it holds the
+            # AUTOPLAY entry, and if Kodi is allowed to advance into it,
+            # "next" re-runs this release from source 1 - the same episode
+            # again, from a worse mirror. The release is deliberately NOT
+            # marked finished, so opening it again on purpose still works.
+            _clear_playlist_on_exit('stopped by user')
             break
 
         if not monitor.abortRequested():
