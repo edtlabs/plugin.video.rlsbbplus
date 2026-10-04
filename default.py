@@ -717,10 +717,12 @@ PLAYABLE_HOSTS = (
 PLAYABLE_EXTS = ('.mkv', '.mp4', '.m4v', '.avi', '.mov', '.ts', '.webm',
                  '.flv', '.wmv', '.mpg', '.mpeg')
 # Upper bound on how many sources one release may contribute. Release pages
-# post 300+ links and most of them are real, so this is a safety net against a
-# runaway page rather than a real limit; AutoPlay stops at the first source
-# that plays, so a long list costs it nothing.
-SOURCE_LIMIT = 400
+# really do post 300-500 links and most of them are distinct mirrors, so this
+# is a safety net against a runaway page rather than a real limit; AutoPlay
+# stops at the first source that plays, so a long list costs it nothing.
+# It was 400, which quietly cut the busiest releases short - raised in
+# 2.2.23, and clipping is now logged instead of silent.
+SOURCE_LIMIT = 1000
 
 # Hosts that appear in a release post but never host the video: the NFO/image
 # host the site uploads its release notes and screenshots to, the torrent
@@ -830,6 +832,18 @@ def _is_playable(url, host):
         return False
 
 
+def _source_cm(url):
+    """Per-source context-menu entries: refuse this mirror, and reach the
+    skip list. 'Skip this source' is the manual answer to AutoPlay handing
+    back a file the user has already rejected."""
+    q = quote_plus(str(url))
+    return [('[COLOR red]Skip this source (never offer it again)[/COLOR]',
+             'RunPlugin(plugin://%s/?mode=autoplay_skip&act=toggle&url=%s)'
+             % (addon_id, q)),
+            ('[COLOR gold]Skipped sources (un-skip one)[/COLOR]',
+             'RunPlugin(plugin://%s/?mode=show_skipped)' % addon_id)]
+
+
 def GetLinks(section, url, img, plot):  # Get Links
     try:
         from resources.lib.modules import init
@@ -854,8 +868,10 @@ def GetLinks(section, url, img, plot):  # Get Links
         # video. Finalizing the container immediately is what closes it.
         addon.add_directory(
             {'mode': 'autoplay', 'url': url, 'img': img, 'plot': plot},
-            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](press 0 or STOP to cancel)[/COLOR]'},
-            allfun, img=img, fanart=FANART, is_folder=True)
+            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](0 = stop all, X = skip this one)[/COLOR]'},
+            allfun + [('[COLOR gold]Skipped sources (un-skip one)[/COLOR]',
+                       'RunPlugin(plugin://%s/?mode=show_skipped)' % addon_id)],
+            img=img, fanart=FANART, is_folder=True)
         if not html:
             # neither the feed nor the article page returned anything: say so
             # instead of silently showing an empty list
@@ -914,7 +930,8 @@ def GetLinks(section, url, img, plot):  # Get Links
                      (control.lang(32008).encode('utf-8'),
                       'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
                      (control.lang(32009).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                    + _source_cm(url),
                     img=img, fanart=FANART, is_folder=False)
             else:
                 links.append((host, title, url, name))
@@ -933,6 +950,7 @@ def GetLinks(section, url, img, plot):  # Get Links
                     (control.lang(32008).encode('utf-8'),
                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
                     (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                cm = cm + _source_cm(link)
                 downloads = True if control.setting('downloads') == 'true' and not (control.setting(
                     'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
                 if downloads:
@@ -957,6 +975,7 @@ def GetLinks(section, url, img, plot):  # Get Links
                     (control.lang(32008).encode('utf-8'),
                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
                     (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                cm = cm + _source_cm(link)
                 downloads = True if control.setting('downloads') == 'true' and not (control.setting(
                     'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
                 if downloads:
@@ -1536,12 +1555,54 @@ def _looks_like_source(link):
         return False
 
 
+def _candidate_source_link(link):
+    """Could this href be a stream mirror AT ALL? Shape only - no resolver.
+
+    This deliberately does not ask resolveurl. The container gate used to
+    call _looks_like_source(), which asks resolveurl whether the box can
+    play a host - and the box has no plugin for usersdrive / frdl / fileq /
+    mdiaload / clicknupload. A comment box full of those mirrors therefore
+    failed the gate and the WHOLE BOX was discarded, taking every real link
+    inside it with it (24 links on a real page). Whether a host is playable
+    is an ORDERING question (see _reachable); it must never decide what the
+    user can see.
+    """
+    try:
+        low = str(link or '').strip().lower()
+        if not low.startswith(('http://', 'https://')):
+            return False
+        # the site's own navigation, and the post's own page
+        if 'rlsbb.' in low or '/post.' in low:
+            return False
+        # images the post body links to
+        if re.search(r'\.(?:jpe?g|png|gif|webp|bmp|svg)(?:\?|$)', low):
+            return False
+        # trailers, samples and archives are never the episode
+        if any(x in low for x in ['.rar.', '.zip.', '.iso.', 'sample',
+                                  'zippyshare', 'youtube', 'youtu.be']):
+            return False
+        if any(low.split('?')[0].endswith(x) for x in ['.rar', '.zip', '.iso']):
+            return False
+        # metadata / NFO / reference hosts (imdb, tvdb, protected.to...)
+        h = (GetDomain(low) or '').lower()
+        if h.startswith('www.'):
+            h = h[4:]
+        if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+            return False
+        return True
+    except BaseException:
+        return False
+
+
 def _fragments_with_sources(fragments):
-    """Keep only fragments that really contain a playable source link.
+    """Keep only fragments that really contain a source link.
 
     Counting *any* link is not good enough: the sidebar comment boxes are
     div.content blocks full of author/profile links, so they always looked
-    like "the release container" and then yielded zero sources.
+    like "the release container" and then yielded zero sources. But the test
+    must be about the SHAPE of the links, not about whether this box can
+    resolve them - see _candidate_source_link for why asking resolveurl here
+    silently deleted real mirrors.
     """
     good = []
     for frag in fragments:
@@ -1549,7 +1610,7 @@ def _fragments_with_sources(fragments):
             hrefs = client.parseDOM(frag, 'a', ret='href')
         except Exception:
             hrefs = []
-        if any(_looks_like_source(h) for h in hrefs):
+        if any(_candidate_source_link(h) for h in hrefs):
             good.append(frag)
     return good
 
@@ -1648,10 +1709,16 @@ def collect_sources(html):
             clean = low.split('?')[0]
             if clean.endswith('.html'):
                 clean = clean[:-5]
-            # mirrors of the same file differ only by a directory token, so
-            # dedupe on (host, filename) - otherwise one release fills the
-            # list with five copies of the same nitroflare/rapidgator pair
-            key = (host, clean.rsplit('/', 1)[-1])
+            # Dedupe on the FULL host, not GetDomain(). GetDomain() returns the
+            # registered domain only, so s3.fileq.net and down.mdiaload.com
+            # both collapse onto fileq.net / mdiaload.com - and two genuinely
+            # different files that merely share a filename were thrown away as
+            # "the same one". The site's bot reposts the identical URL over and
+            # over, which an exact key still collapses.
+            _netloc = urlparse(clean).netloc.lower()
+            if _netloc.startswith('www.'):
+                _netloc = _netloc[4:]
+            key = (_netloc, clean.rsplit('/', 1)[-1])
             if link in seen or key in seen:
                 stats['dupe'] += 1
                 continue
@@ -1682,6 +1749,9 @@ def collect_sources(html):
     # links and AutoPlay walks them in this order, stopping at the first one
     # that plays, so a long list costs it nothing.
     sources = sorted(sources, key=lambda s: (_quality_tier(s[0]), s[2]))
+    if len(sources) > SOURCE_LIMIT:
+        addon.log('ReleaseBB: %d mirrors found, listing the first %d'
+                  % (len(sources), SOURCE_LIMIT))
     return [(link, host) for link, host, _rank in sources[:SOURCE_LIMIT]]
 
 
@@ -1799,6 +1869,190 @@ AUTOPLAY_DONE_DIR = os.path.join(control.dataPath, 'autoplay_done')
 # generous so a double-tap on the listing cannot restart it either.
 AUTOPLAY_DONE_TTL = 180
 
+# --------------------------------------------------------------------------
+# Skip list: "not this one, ever again".
+#
+# The user got the exact same file a second time and had no way to refuse it.
+# AutoPlay always starts at the TOP of its list, so a file the user had
+# already rejected came back as attempt #1 every single time - the skip list
+# is what stops that. A skip is remembered on disk, keyed by a normalised
+# URL, and can always be taken back (see mode=show_skipped).
+SKIPPED_SOURCES_FILE = os.path.join(control.dataPath, 'skipped_sources.json')
+SKIP_TTL = 14 * 24 * 3600        # a forgotten skip must not last forever
+SKIP_MAX = 800                   # most-recent skips kept
+# touched by the skip action while AutoPlay drives playback, so the loop can
+# drop the source that is on screen and move to the next one.
+AUTOPLAY_SKIP_FILE = os.path.join(control.dataPath, 'autoplay_skip')
+# which source link the loop is on right now - the skip key (act=current) has
+# no URL of its own, it skips whatever is on screen.
+AUTOPLAY_CURRENT_FILE = os.path.join(control.dataPath, 'autoplay_current')
+
+
+def _current_autoplay_source():
+    """The source link AutoPlay is playing right now, or ''."""
+    try:
+        if not os.path.isfile(AUTOPLAY_CURRENT_FILE):
+            return ''
+        with open(AUTOPLAY_CURRENT_FILE, 'r') as fh:
+            return fh.read().strip()
+    except BaseException:
+        return ''
+
+
+def _note_autoplay_current(link):
+    try:
+        with open(AUTOPLAY_CURRENT_FILE, 'w') as fh:
+            fh.write(link)
+    except BaseException:
+        pass
+
+
+def _norm_source_url(url):
+    """Comparable form of a source link.
+
+    Lowercased, no query string, no fragment, no trailing slash and no
+    '.html' wrapper - so /Name.mkv and /Name.mkv.html?token=1 are ONE skip,
+    and a mirror cannot smuggle the same file back in with a query string.
+    """
+    try:
+        u = str(url or '').strip().lower()
+        if not u:
+            return ''
+        u = re.sub(r'[?#].*$', '', u).rstrip('/')
+        if u.endswith('.html'):
+            u = u[:-5]
+        # the site reposts the same mirror under http and https; one skip
+        # must cover both spellings
+        for scheme in ('https://', 'http://'):
+            if u.startswith(scheme):
+                u = u[len(scheme):]
+                break
+        return u
+    except BaseException:
+        return str(url or '')
+
+
+def load_skipped_sources():
+    """{normalised url: expiry} of skipped sources, expired entries dropped."""
+    try:
+        with open(SKIPPED_SOURCES_FILE, 'r') as fh:
+            data = json.loads(fh.read())
+        if not isinstance(data, dict):
+            return {}
+        now = time.time()
+        return dict((k, v) for k, v in data.items()
+                    if isinstance(k, str) and isinstance(v, (int, float))
+                    and v > now)
+    except BaseException:
+        # A corrupt file must never break the plugin - an empty skip list is
+        # the safe answer, and the next skip rewrites it.
+        return {}
+
+
+def save_skipped_sources(data):
+    """Persist the skip list atomically (tmp + rename), newest first."""
+    try:
+        folder = os.path.dirname(SKIPPED_SOURCES_FILE)
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder)
+        if len(data) > SKIP_MAX:
+            data = dict(sorted(data.items(), key=lambda kv: kv[1],
+                               reverse=True)[:SKIP_MAX])
+        tmp = SKIPPED_SOURCES_FILE + '.tmp'
+        with open(tmp, 'w') as fh:
+            fh.write(json.dumps(data))
+        os.rename(tmp, SKIPPED_SOURCES_FILE)
+    except BaseException as e:
+        addon.log('ReleaseBB: skip list save failed: %s' % e)
+
+
+def is_source_skipped(url):
+    """Has the user refused this source before? True/False, never raises."""
+    key = _norm_source_url(url)
+    if not key:
+        return False
+    try:
+        return key in load_skipped_sources()
+    except BaseException:
+        return False
+
+
+def skip_source(url):
+    key = _norm_source_url(url)
+    if not key:
+        return False
+    data = load_skipped_sources()
+    data[key] = time.time() + SKIP_TTL
+    save_skipped_sources(data)
+    addon.log('ReleaseBB: source skipped: %s' % key)
+    return True
+
+
+def unskip_source(url):
+    key = _norm_source_url(url)
+    data = load_skipped_sources()
+    if key in data:
+        del data[key]
+        save_skipped_sources(data)
+        addon.log('ReleaseBB: source un-skipped: %s' % key)
+        return True
+    return False
+
+
+def toggle_source_skip(url):
+    """Skip it, or take the skip back. True when it ends up skipped."""
+    if is_source_skipped(url):
+        unskip_source(url)
+        return False
+    skip_source(url)
+    return True
+
+
+def clear_skipped_sources():
+    """Forget every skip (mode=autoplay_skip&act=clear)."""
+    try:
+        if os.path.isfile(SKIPPED_SOURCES_FILE):
+            os.remove(SKIPPED_SOURCES_FILE)
+        addon.log('ReleaseBB: skip list cleared')
+    except BaseException:
+        pass
+
+
+def _write_autoplay_skip(url):
+    """Tell a running AutoPlay loop to drop this source and carry on.
+
+    Same trick as the cancel flag: the loop polls the file, so the action
+    works without the loop and the user sharing a process.
+    """
+    try:
+        import codecs
+        with codecs.open(AUTOPLAY_SKIP_FILE, 'w', 'utf-8') as f:
+            f.write(_norm_source_url(url))
+    except Exception as e:
+        addon.log('ReleaseBB: skip flag write failed: %s' % e)
+
+
+def _autoplay_skip_check(link):
+    """True when the user skipped THIS source during the current run.
+
+    Deliberately not latched (unlike cancel): a skip means "not that one",
+    never "stop everything". The flag is read and removed together so two
+    skips in a row both land.
+    """
+    try:
+        if not os.path.isfile(AUTOPLAY_SKIP_FILE):
+            return False
+        import codecs
+        with codecs.open(AUTOPLAY_SKIP_FILE, 'r', 'utf-8') as f:
+            wanted = f.read().strip()
+        try:
+            os.remove(AUTOPLAY_SKIP_FILE)
+        except OSError:
+            pass
+    except BaseException:
+        return False
+    return bool(wanted) and wanted == _norm_source_url(link)
+
 # A finished release must stay finished.
 #
 # This is the actual cause of "the video replays when it ends". An AutoPlay run
@@ -1862,6 +2116,98 @@ def _clear_playlist_on_exit(why=''):
             pass
     addon.log('AUTOPLAY: playback stopped and playlist cleared (no replay)%s'
               % (': ' + why if why else ''))
+
+
+def _handle_source_skip(url, act='toggle'):
+    """mode=autoplay_skip - refuse a source, or take the refusal back.
+
+    act: 'toggle' (default), 'skip' or 'clear'. While AutoPlay is running the
+    skip is handed to the loop AND the player is stopped, so the source on
+    screen is dropped and the loop carries on with the next mirror instead of
+    sitting on a video the user does not want.
+    """
+    try:
+        if act == 'current':
+            # the skip key: refuse whatever is on screen right now
+            url = _current_autoplay_source()
+            if not url:
+                control.infoDialog(
+                    '[COLOR gold]Nothing is playing to skip[/COLOR]',
+                    NAME, ICON, 3000)
+                return
+        if act == 'clear':
+            clear_skipped_sources()
+            control.infoDialog('[COLOR gold]Skip list cleared[/COLOR]'
+                               ' - every source is offered again',
+                               NAME, ICON, 3500)
+        else:
+            now_skipped = (skip_source(url) if act == 'skip'
+                           else toggle_source_skip(url))
+            if now_skipped:
+                _write_autoplay_skip(url)
+            # take it off the air if this is the source that is playing
+            try:
+                p = xbmc.Player()
+                if p.isPlaying():
+                    p.stop()
+            except Exception:
+                pass
+            label = str(url or '').rstrip('/').split('/')[-1][:55]
+            word = '[COLOR red]Skipped[/COLOR]' if now_skipped else \
+                   '[COLOR lime]Restored[/COLOR]'
+            tail = ('\nAutoPlay will not offer it again.'
+                    if now_skipped else '\nAutoPlay can offer it again.')
+            control.infoDialog('%s: %s%s' % (word, label, tail), NAME, ICON, 4000)
+        try:
+            control.refresh()
+        except Exception:
+            pass
+    except BaseException as e:
+        try:
+            addon.log('skip action failed: %s' % e)
+        except Exception:
+            pass
+        control.infoDialog('[COLOR red]Skip failed[/COLOR]', NAME, ICON, 3000)
+
+
+def show_skipped_sources():
+    """Everything the user has skipped, each with an Un-skip action.
+
+    Without this a skip is a one-way door; with it, "put that one back" is
+    always two long-presses away and needs no settings screen.
+    """
+    try:
+        data = load_skipped_sources()
+        if not data:
+            control.infoDialog('[COLOR gold]Nothing is skipped[/COLOR]', NAME, ICON, 3000)
+            return
+        clear_cm = ('[COLOR red]Clear the whole skip list[/COLOR]',
+                    'RunPlugin(plugin://%s/?mode=autoplay_skip&act=clear)' % addon_id)
+        addon.add_directory(
+            {'mode': 'show_skipped', 'act': 'clear'}, {'title': 'Skipped sources'},
+            [clear_cm], is_folder=False)
+        for key in sorted(data, key=lambda k: data[k], reverse=True):
+            host = GetDomain(key) or ''
+            name = key.rstrip('/').split('/')[-1]
+            q = quote_plus(key)
+            cm = [('[COLOR lime]Un-skip (offer this source again)[/COLOR]',
+                   'RunPlugin(plugin://%s/?mode=autoplay_skip&act=toggle&url=%s)'
+                   % (addon_id, q)),
+                  clear_cm]
+            addon.add_directory(
+                {'mode': 'autoplay_skip', 'act': 'toggle', 'url': key},
+                {'title': '[COLOR red][B]SKIPPED[/B][/COLOR]  %s - %s' % (host, name[:80]),
+                 'plot': key},
+                cm, is_folder=False)
+        control.content(int(sys.argv[1]), 'files')
+        control.directory(int(sys.argv[1]))
+    except BaseException as e:
+        try:
+            addon.log('show skipped failed: %s' % e)
+        except Exception:
+            pass
+        control.infoDialog('[COLOR red]Could not read the skip list[/COLOR]',
+                           NAME, ICON, 3000)
 
 
 def _write_autoplay_cancel():
@@ -2385,7 +2731,22 @@ def AutoPlay(url, img=None, plot=''):
         sources = [raw[i] for i in order]
         # the host that really played last time goes first (see SOURCE_MEMORY)
         sources = order_sources_by_memory(url, sources)
+        # Drop anything the user has already refused BEFORE the attempt list
+        # is numbered. AutoPlay always starts at the top, so without this the
+        # file the user skipped came back as attempt #1 - which is exactly the
+        # "it went to the exact same file again" report.
+        _kept = [s for s in sources if not is_source_skipped(s[0])]
+        if len(_kept) != len(sources):
+            addon.log('AUTOPLAY: %d source(s) hidden by the skip list'
+                      % (len(sources) - len(_kept)))
+            sources = _kept
         total = len(sources)
+        if not sources:
+            control.infoDialog(
+                '[COLOR red]Every source for this release is skipped[/COLOR]\n'
+                'Open the release listing, long-press a source and choose '
+                '"Un-skip" to see them again.', NAME, ICON, 9000)
+            return
         addon.log('AUTOPLAY: %d sources for %s' % (total, url))
         fast_skips = 0
         dead_streak = 0
@@ -2393,11 +2754,17 @@ def AutoPlay(url, img=None, plot=''):
         for idx, (link, host) in enumerate(sources):
             if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
+            # re-checked every pass: a skip made while this run was already
+            # walking the list has to take effect here too
+            if is_source_skipped(link):
+                addon.log('AUTOPLAY: skipping %s - user skipped it' % link)
+                continue
             label = link.rstrip('/').split('/')[-1].replace('.html', '')
             tier = _quality_tier(link)
             qlabel = ['1080p', '720p', 'unknown', 'low-res', '4K'][tier]
             _progress(int(idx * 100.0 / total),
-                      'Source %d/%d [%s] %s (stop = skip)' % (idx + 1, total, qlabel, label))
+                      'Source %d/%d [%s] %s\n0 = stop all  |  X = skip this one'
+                      % (idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
             direct, verdict, err = _resolve_source(link, host)
             if verdict == 'timeout':
@@ -2436,6 +2803,7 @@ def AutoPlay(url, img=None, plot=''):
             player.av_started = False
             player.stopped = False
             player.ended = False
+            _note_autoplay_current(link)
             player.play(direct, liz)
 
             # wait for playback to actually start
@@ -2454,6 +2822,10 @@ def AutoPlay(url, img=None, plot=''):
                     except:
                         pass
                 addon.log('AUTOPLAY never started: %s' % link)
+                if _autoplay_skip_check(link):
+                    addon.log('AUTOPLAY: user skipped %s - trying the next source'
+                              % link)
+                    continue  # next source, same run
                 # Ask again here rather than only at the top of the next
                 # pass: this is where a stop pressed while the source was
                 # still spinning up used to fall through into "try the next
@@ -2468,10 +2840,28 @@ def AutoPlay(url, img=None, plot=''):
             note_source_result(url, host, True)
 
             # playing: watch until it stops (any stop = cancel autoplay)
+            skipped_now = False
             while not player.stopped:
                 if monitor.abortRequested() or _autoplay_cancel_check(player):
                     break
+                # "not this one" - take it off the air and try the next mirror
+                # instead of abandoning the whole release
+                if _autoplay_skip_check(link):
+                    addon.log('AUTOPLAY: user skipped %s - trying the next source'
+                              % link)
+                    skipped_now = True
+                    break
                 monitor.waitForAbort(0.5)
+
+            if skipped_now:
+                try:
+                    if player.isPlaying():
+                        player.stop()
+                except Exception:
+                    pass
+                # a refused file is NOT a dead host: do not punish the mirror
+                note_source_result(url, host, False, 'user_skipped')
+                continue  # next source, same run
 
             if player.ended and not player.cancel_requested:
                 # A finished file must STAY finished. Kodi hands control back to
@@ -2533,6 +2923,12 @@ def AutoPlay(url, img=None, plot=''):
                 os.remove(AUTOPLAY_ACTIVE_FILE)
         except OSError:
             pass
+        for _stale in (AUTOPLAY_CURRENT_FILE, AUTOPLAY_SKIP_FILE):
+            try:
+                if os.path.exists(_stale):
+                    os.remove(_stale)
+            except OSError:
+                pass
 
 
 def get_size(text):
@@ -2790,6 +3186,10 @@ elif mode == 'play_trailer':
     resolve_trailer(_tn, _ty, _tk)
 elif mode == 'autoplay':
     AutoPlay(url, img, plot)
+elif mode == 'autoplay_skip':
+    _handle_source_skip(url, addon.queries.get('act', 'toggle'))
+elif mode == 'show_skipped':
+    show_skipped_sources()
 elif mode == 'autoplay_cancel':
     _write_autoplay_cancel()
     try:

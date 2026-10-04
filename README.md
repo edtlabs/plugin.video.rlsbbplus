@@ -8,7 +8,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.2.22** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.2.23** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.
@@ -22,9 +22,22 @@ Key changes vs upstream 2.1.2 (see `changelog.txt` for the per-release detail):
 - No poisoned cache: dead release URLs answer with the site homepage, which used
   to be cached under the release and made it look empty forever; nothing is
   cached unless the page yields sources that match the requested release
-- AutoPlay: parallel source fetching, per-release source memory
-  (`source_memory.json`), a 25 s per-resolve timeout, cancel on 0/STOP, tracebacks
-  on failure, and a 4-dead-source give-up instead of grinding the list
+- AutoPlay: per-release source memory (`source_memory.json`), a 25 s per-resolve
+  timeout, cancel on 0/STOP, tracebacks on failure, and a 12-dead-source
+  give-up instead of grinding the list. Sources are tried 1080p → 720p → the
+  rest, with host reachability only breaking ties inside one quality band
+- **Skipping a source you do not want** — three ways, all sharing one
+  remembered list in `skipped_sources.json`:
+  - long-press a source in a release listing → **Skip this source**; AutoPlay
+    never offers it again
+  - press **X** while AutoPlay is playing to skip the source on screen and
+    carry on with the next mirror (**0** still stops the whole run)
+  - **Skipped sources (un-skip one)** in the same context menu lists everything
+    skipped, each with an Un-skip action, plus "clear the whole skip list"
+
+  Skips last 14 days and are matched on a normalised URL (scheme, `?query` and
+  a `.html` suffix are ignored), so a mirror cannot reappear under a different
+  spelling.
 - Playback that ends stops instead of replaying, with a Yes/No
   "resume from HH:MM:SS?" prompt (both can be switched off in settings)
 - Auto-subtitles: site subtitles via Real-Debrid with a bundled unrar, falling

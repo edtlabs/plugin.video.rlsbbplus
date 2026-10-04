@@ -31,12 +31,13 @@ KEYMAP_CONTENT = u"""<keymap>
   <global>
     <keyboard>
       <key id="61488">RunPlugin(plugin://%s/?mode=autoplay_cancel)</key>
+      <key id="88">RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)</key>
     </keyboard>
     <remote>
       <zero>RunPlugin(plugin://%s/?mode=autoplay_cancel)</zero>
     </remote>
   </global>
-</keymap>""" % (ADDON_ID, ADDON_ID)
+</keymap>""" % (ADDON_ID, ADDON_ID, ADDON_ID)
 
 
 def log(msg, level=xbmc.LOGINFO):
@@ -44,17 +45,31 @@ def log(msg, level=xbmc.LOGINFO):
 
 
 def _ensure_keymap():
-    """Install our keymap on first run (or after it was deleted)."""
+    """Install our keymap on first run, and refresh it when it is out of date.
+
+    The X key (skip the source on screen) was added in 2.2.23. A keymap that
+    is merely present but stale - written by an older build - would keep the
+    user without the skip key until Kodi restarted, so the content is
+    compared and rewritten when it differs.
+    """
     try:
         km_dir = xbmcvfs.translatePath('special://profile/keymaps/')
         km_file = os.path.join(km_dir, 'releasebb.xml')
-        if not xbmcvfs.exists(km_file):
-            if not xbmcvfs.exists(km_dir):
-                xbmcvfs.mkdir(km_dir)
-            f = xbmcvfs.File(km_file, 'w')
-            f.write(KEYMAP_CONTENT.encode('utf-8'))
+        current = None
+        if xbmcvfs.exists(km_file):
+            f = xbmcvfs.File(km_file)
+            current = f.read()
             f.close()
-            log('keymap installed (0 = cancel AutoPlay); takes effect after Kodi restart')
+        if current == KEYMAP_CONTENT:
+            return
+        if not xbmcvfs.exists(km_dir):
+            xbmcvfs.mkdir(km_dir)
+        f = xbmcvfs.File(km_file, 'w')
+        f.write(KEYMAP_CONTENT.encode('utf-8'))
+        f.close()
+        log('keymap %s (0 = stop AutoPlay, X = skip this source); takes '
+            'effect after Kodi restart'
+            % ('installed' if current is None else 'updated'))
     except Exception as e:
         log('keymap install failed: %s' % e, xbmc.LOGWARNING)
 

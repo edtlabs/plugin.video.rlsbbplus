@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.releaseBB" version="2.2.22" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
+<addon id="plugin.video.releaseBB" version="2.2.23" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,14 @@
     <twitter>https://twitter.com/bugatsinho</twitter>
     <repo>https://bugatsinho.github.io/repo/</repo>
     <email>bugatsinho@protonmail.com</email>
-    <news>+ [B][COLOR lime]2.2.22[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.2.23[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
+- NEW: skip a source you do not want. Long-press any source in a release listing and choose "Skip this source" and it is remembered - AutoPlay will never offer it again. While AutoPlay is playing, press X to skip whatever is on screen and carry on with the next mirror (0 still stops the whole run). "Skipped sources" in the same menu lists everything you have skipped and lets you put any of it back
+- FIXED "it still went to the exact same file": AutoPlay always starts at the top of its list, so a file you had already refused came back as attempt #1 every time. Skipped links are now removed before the attempt list is numbered
+- FIXED the listing still hiding real mirrors: a comment box was kept only if resolveurl could play one of its links, so a box full of usersdrive/frdl/fileq/mdiaload links - hosts the box has no plugin for - was thrown away whole, taking every real link in it with it. 13 comment boxes and 24 links were being silently deleted. The test is now about the shape of the link, not about whether this box can resolve it
+- mirror de-duplication no longer uses the registered domain, so two different files that merely shared a filename are no longer collapsed into one entry
+- the per-release source cap was 400 and was cutting the busiest pages short; it is 1000 now, and clipping is logged rather than silent
+
++ [B][COLOR lime]2.2.22[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
 - FIXED "it gave me the low quality video first". 2.2.21's own ordering change caused this: host reachability was made the PRIMARY sort key, so every host the box can resolve was tried to the end - including its 480p uploads - before a single unreachable 1080p mirror was reached. Quality is the primary key again, exactly as originally specified; reachability only breaks ties WITHIN one quality band
 - source memory had the same flaw and is fixed too: a remembered "this host worked last time" could promote that host's 480p above a 1080p from anywhere else on the page. Memory now only reorders links of the SAME quality
 - verified against the live Diners page: the attempt order is now all eleven 1080p links, then the 720p links, then the rest. Before this fix the 480p sat at positions 10-12 and the 1080p only started at 13
