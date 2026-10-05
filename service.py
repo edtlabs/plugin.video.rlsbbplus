@@ -349,6 +349,14 @@ def auto_subtitles(player, url, tag):
 
 AUTOPLAY_ACTIVE_FILE = os.path.join(DATA_PATH, 'autoplay_active')
 
+# Last time the main loop saw an AutoPlay run alive. The AutoPlay finally-block
+# deletes the flag file as it exits - exactly when a user STOP is being
+# processed - so an exists() check alone races and loses; the sighting gives a
+# short grace window after AutoPlay during which the service keeps its hands
+# off the GUI.
+_AUTOPLAY_LAST_SEEN = 0.0
+AUTOPLAY_QUIET_WINDOW = 10     # s - GUI silence after AutoPlay was last seen
+
 RESUME_MIN_ELAPSED = 60        # s - below this there is nothing worth resuming
 RESUME_MIN_REMAINING = 120     # s - must be this far from the end to count as
                                #     "stopped prematurely" rather than finished
@@ -422,6 +430,33 @@ def _autoplay_owns_playback():
         return False
 
 
+def _note_autoplay_sighting():
+    """Record that AutoPlay is alive right now (called from the main loop)."""
+    global _AUTOPLAY_LAST_SEEN
+    try:
+        if os.path.exists(AUTOPLAY_ACTIVE_FILE):
+            _AUTOPLAY_LAST_SEEN = time.time()
+    except Exception:
+        pass
+
+
+def _autoplay_recently_active():
+    """True within AUTOPLAY_QUIET_WINDOW seconds of AutoPlay being seen.
+
+    A stop during AutoPlay must never produce a resume prompt: AutoPlay is
+    tearing that same playback down, and a yesno dialog opened from the
+    service thread while the GUI is busy with the dying player is the
+    nested-modal jam that froze the box (2026-10-05 13:23, STOP during
+    AutoPlay: screen dead, remote dead, no exit log line).
+    """
+    if _autoplay_owns_playback():
+        return True
+    try:
+        return (time.time() - _AUTOPLAY_LAST_SEEN) < AUTOPLAY_QUIET_WINDOW
+    except Exception:
+        return False
+
+
 def _something_is_playing():
     try:
         return xbmc.Player().isPlayingVideo()
@@ -481,7 +516,8 @@ def offer_resume(item, already_asked):
         return False
     if already_asked(item):
         return False
-    if _autoplay_owns_playback() or _something_is_playing() or _modal_dialog_open():
+    if _autoplay_owns_playback() or _autoplay_recently_active() \
+            or _something_is_playing() or _modal_dialog_open():
         return False
     remaining = (total or 0) - elapsed
     log('premature stop at %s of %s (%s left) - offering resume: %s'
@@ -549,6 +585,11 @@ class RBBPlayer(xbmc.Player):
 
         Only sanity-checks here; offer_resume() owns the real rules.
         """
+        # A stop during AutoPlay belongs to AutoPlay: its loop reacts to it and
+        # tears the run down. Offering a resume on top of that is how two modal
+        # dialogs ended up racing the dying player and froze the GUI.
+        if _autoplay_owns_playback() or _autoplay_recently_active():
+            return
         path, elapsed, total = self._path, self._position, self._total
         if not path or total <= 0:
             return
@@ -727,6 +768,7 @@ def main():
     player = RBBPlayer()
     last_cleanup = time.time()
     while not monitor.waitForAbort(2):
+        _note_autoplay_sighting()
         try:
             player.poll()
         except Exception as e:

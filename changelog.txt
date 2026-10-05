@@ -1,3 +1,9 @@
++ [B][COLOR lime]2.2.24[/B][/COLOR] [COLOR gold](05-10-2026)[/COLOR]
+- FIXED the box freezing solid when STOP was pressed during AutoPlay: screen dead, remote dead, had to be force-stopped over adb. Two causes, both fixed
+- cause 1: the playlist clear on the exit path ran its JSON-RPC calls synchronously from the plugin thread at the exact moment the app thread was tearing playback down - plugin thread waits for the app thread, app thread waits on Python callbacks that need the lock the plugin thread is holding. The clear now runs on a helper thread (fire-and-forget), so the plugin invocation always finishes; if no thread can be started it clears inline rather than skipping the clear. The kodi.log evidence: CloseFile at 13:23:15, then silence, and the plugin's own "playback stopped and playlist cleared" exit line never appeared
+- cause 2: the background service could open its "Resume playback?" dialog on top of that same stop. AutoPlay deletes its active flag file in the same instant the stop is processed, so the service's flag check raced and lost, and a yesno dialog got nested over the dying player. The service now never queues a resume for a stop AutoPlay owns, keeps a 10-second sighting window after AutoPlay was last seen alive, and the resume prompt refuses outright while AutoPlay is (or was just) active
+- regression tests: test_frozen_dialog_recovery.py (19 assertions - the clear must return immediately without running the RPCs, a helper thread must carry them, and no resume prompt may fire during or just after AutoPlay while a genuine manual stop outside AutoPlay still gets its prompt)
+
 + [B][COLOR lime]2.2.23[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
 - NEW: you can now SKIP a source. Three ways, all using the same remembered skip list
 - from the release listing, long-press any source and choose "Skip this source". The source is remembered on disk and AutoPlay will never offer it again, on that release or any other

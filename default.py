@@ -2104,18 +2104,40 @@ def _clear_playlist_on_exit(why=''):
     Without this, ending a video during an AutoPlay run replays the release:
     the playlist holds only the AUTOPLAY item, so "next" is the same item.
     Best effort - it must never raise, because it runs on the exit path.
+
+    The JSON-RPC round-trips run on a helper thread on purpose. This is
+    called while the app thread is still tearing playback down (a user STOP
+    lands here), and a synchronous executeJSONRPC from the plugin thread at
+    exactly that moment can deadlock against it: the plugin thread waits for
+    the app thread, the app thread waits on Python callbacks that need the
+    GIL the plugin thread is holding - screen frozen, remote dead. That was
+    the 2026-10-05 13:23 freeze (STOP during AutoPlay, no exit log line at
+    all). Fire-and-forget keeps the plugin invocation free to finish.
     """
-    for method, params in (
-            ('Player.Stop', {}),
-            ('Playlist.Clear', {'playlistid': 1}),
-            ('Playlist.Clear', {'playlistid': 0})):
-        try:
-            xbmc.executeJSONRPC(json.dumps({
-                'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}))
-        except Exception:
-            pass
-    addon.log('AUTOPLAY: playback stopped and playlist cleared (no replay)%s'
+    addon.log('AUTOPLAY: stopping playback and clearing playlist (no replay)%s'
               % (': ' + why if why else ''))
+
+    def _clear():
+        for method, params in (
+                ('Player.Stop', {}),
+                ('Playlist.Clear', {'playlistid': 1}),
+                ('Playlist.Clear', {'playlistid': 0})):
+            try:
+                xbmc.executeJSONRPC(json.dumps({
+                    'jsonrpc': '2.0', 'id': 1, 'method': method,
+                    'params': params}))
+            except Exception:
+                pass
+        addon.log('AUTOPLAY: playlist cleared')
+
+    try:
+        threading.Thread(target=_clear, name='rbb-playlist-clear',
+                         daemon=True).start()
+    except BaseException as e:
+        # no thread available: a slow inline clear still beats no clear at
+        # all, so fall back rather than skip it
+        addon.log('AUTOPLAY: playlist clear thread failed: %s - clearing inline' % e)
+        _clear()
 
 
 def _handle_source_skip(url, act='toggle'):
