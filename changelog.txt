@@ -1,3 +1,12 @@
++ [B][COLOR lime]2.2.25[/B][/COLOR] [COLOR gold](05-10-2026)[/COLOR]
+- the skip key added in 2.2.23 was X on a keyboard - and this box has no keyboard, only a remote, so in practice there was still no way to skip a source while AutoPlay was playing
+- NEW: the remote's menu button now skips the source on screen while AutoPlay is playing. It writes the same remembered skip list as X and as long-pressing a source in the listing, so the refused mirror cannot come back as attempt #1 on the next run
+- for ordinary videos the menu button still opens the player OSD, exactly as before: the binding is scoped to fullscreen video only, and the skip handler checks the AutoPlay active flag first - outside AutoPlay it does nothing (logged, not silent), so no other behaviour changes
+- a menu press always means "skip this one": pressing it twice could previously take the source OFF the skip list (act=current fell through to toggle). Now a repeat press just skips again; taking a skip back stays a listing action
+- the listing entry and the AutoPlay progress line now read "Back/0 = stop all | menu button/X = skip this one"
+- the keymap content is compared and rewritten on service start (2.2.23 behaviour), so the menu button is live after one Kodi restart
+- regression tests: test_frozen_dialog_recovery.py grew Part 3 (12 assertions) - a menu press outside AutoPlay must record no skip, stop nothing and show no dialog; during AutoPlay it must skip, flag the loop, stop the video, and never route through toggle
+
 + [B][COLOR lime]2.2.24[/B][/COLOR] [COLOR gold](05-10-2026)[/COLOR]
 - FIXED the box freezing solid when STOP was pressed during AutoPlay: screen dead, remote dead, had to be force-stopped over adb. Two causes, both fixed
 - cause 1: the playlist clear on the exit path ran its JSON-RPC calls synchronously from the plugin thread at the exact moment the app thread was tearing playback down - plugin thread waits for the app thread, app thread waits on Python callbacks that need the lock the plugin thread is holding. The clear now runs on a helper thread (fire-and-forget), so the plugin invocation always finishes; if no thread can be started it clears inline rather than skipping the clear. The kodi.log evidence: CloseFile at 13:23:15, then silence, and the plugin's own "playback stopped and playlist cleared" exit line never appeared

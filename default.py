@@ -868,7 +868,7 @@ def GetLinks(section, url, img, plot):  # Get Links
         # video. Finalizing the container immediately is what closes it.
         addon.add_directory(
             {'mode': 'autoplay', 'url': url, 'img': img, 'plot': plot},
-            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](0 = stop all, X = skip this one)[/COLOR]'},
+            {'title': '[COLOR lime][B]> AUTOPLAY - try each source until one plays[/B][/COLOR]  [COLOR gold](Back/0 = stop all, menu button or X = skip this one)[/COLOR]'},
             allfun + [('[COLOR gold]Skipped sources (un-skip one)[/COLOR]',
                        'RunPlugin(plugin://%s/?mode=show_skipped)' % addon_id)],
             img=img, fanart=FANART, is_folder=True)
@@ -2150,7 +2150,15 @@ def _handle_source_skip(url, act='toggle'):
     """
     try:
         if act == 'current':
-            # the skip key: refuse whatever is on screen right now
+            # the skip key / remote menu button: refuse whatever AutoPlay is
+            # playing right now. Only meaningful while AutoPlay owns playback
+            # - the same remote button must keep opening the player OSD for
+            # ordinary videos, so anything else is deliberately ignored
+            # (no dialog, no fall-through: this key does nothing outside
+            # AutoPlay by design).
+            if not os.path.exists(AUTOPLAY_ACTIVE_FILE):
+                addon.log('AUTOPLAY: skip-current ignored - AutoPlay is not running')
+                return
             url = _current_autoplay_source()
             if not url:
                 control.infoDialog(
@@ -2163,7 +2171,10 @@ def _handle_source_skip(url, act='toggle'):
                                ' - every source is offered again',
                                NAME, ICON, 3500)
         else:
-            now_skipped = (skip_source(url) if act == 'skip'
+            # the menu button and the X key mean "not this one" - never
+            # "put it back" - so they force a skip even if the source was
+            # already on the list; un-skipping is a listing action only
+            now_skipped = (skip_source(url) if act in ('skip', 'current')
                            else toggle_source_skip(url))
             if now_skipped:
                 _write_autoplay_skip(url)
@@ -2785,7 +2796,7 @@ def AutoPlay(url, img=None, plot=''):
             tier = _quality_tier(link)
             qlabel = ['1080p', '720p', 'unknown', 'low-res', '4K'][tier]
             _progress(int(idx * 100.0 / total),
-                      'Source %d/%d [%s] %s\n0 = stop all  |  X = skip this one'
+                      'Source %d/%d [%s] %s\nBack/0 = stop all  |  menu button/X = skip this one'
                       % (idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
             direct, verdict, err = _resolve_source(link, host)

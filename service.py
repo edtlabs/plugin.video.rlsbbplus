@@ -37,7 +37,12 @@ KEYMAP_CONTENT = u"""<keymap>
       <zero>RunPlugin(plugin://%s/?mode=autoplay_cancel)</zero>
     </remote>
   </global>
-</keymap>""" % (ADDON_ID, ADDON_ID, ADDON_ID)
+  <fullscreenvideo>
+    <remote>
+      <menu>RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)</menu>
+    </remote>
+  </fullscreenvideo>
+</keymap>""" % (ADDON_ID, ADDON_ID, ADDON_ID, ADDON_ID)
 
 
 def log(msg, level=xbmc.LOGINFO):
