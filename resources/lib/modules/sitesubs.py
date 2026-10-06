@@ -42,19 +42,35 @@ def _dbg(msg):
 
 def find_sub_rar(release_html, timeout=20):
     """Given a release page's html, return all sub.rar hoster links (mirror
-    fallback order: as they appear on the NFO pages)."""
-    nfo_ids = re.findall(r'href="https?://nfo\.protected\.to/f-([a-z0-9]+)"',
-                         release_html or '', re.I)
+    fallback order: as they appear on the NFO pages).
+
+    The release header links its sub.rar mirrors through an NFO page whose
+    anchor text is literally 'Subtitles', so those NFO pages are tried
+    first; the per-variant NFO links only hold the plain NFO text.
+    """
+    body = re.sub(r'<script.*?</script>', '', release_html or '', flags=re.S)
+    subs_first, others = [], []
     seen = set()
-    for nid in nfo_ids:
-        if nid in seen:
+    for m in re.finditer(
+            r'<a\s[^>]*?href="(https?://nfo\.protected\.to/f-[a-z0-9]+)"[^>]*>(.*?)</a>',
+            body, re.I | re.S):
+        u = m.group(1)
+        if u in seen:
             continue
-        seen.add(nid)
+        seen.add(u)
+        text = re.sub(r'<[^>]+>', ' ', m.group(2) or '').lower()
+        (subs_first if 'subtitle' in text else others).append(u)
+    for nid in re.findall(r'href="https?://nfo\.protected\.to/f-([a-z0-9]+)"',
+                          body, re.I):
+        u = 'http://nfo.protected.to/f-' + nid
+        if u not in seen:
+            seen.add(u)
+            others.append(u)
+    for u in subs_first + others:
         try:
-            r = requests.get('http://nfo.protected.to/f-' + nid,
-                             headers={'User-Agent': UA}, timeout=timeout)
-            body = re.sub(r'<script.*?</script>', '', r.text, flags=re.S)
-            links = re.findall(r'https?://[^\s<>"\']+', body)
+            r = requests.get(u, headers={'User-Agent': UA}, timeout=timeout)
+            b = re.sub(r'<script.*?</script>', '', r.text, flags=re.S)
+            links = re.findall(r'https?://[^\s<>"\']+', b)
             rar = [l for l in links if '.rar' in l.lower() and any(
                 h in l.lower() for h in (
                     'nitroflare.com', 'rapidgator.net', 'uploady.io',
@@ -62,7 +78,7 @@ def find_sub_rar(release_html, timeout=20):
             if rar:
                 return rar
         except Exception as e:
-            _dbg('nfo fetch failed %s: %s' % (nid, e))
+            _dbg('nfo fetch failed %s: %s' % (u, e))
     return []
 
 
@@ -155,28 +171,95 @@ def _norm(s):
     return re.sub(r'\s+', ' ', s).strip()
 
 
+# 's01e04', 's2026e167', double episodes 's01e04e05' - WHICH episode a
+# release is. One character changes the video completely, so it is compared
+# exactly and never by overlap.
+_EPISODE_TOKEN_RE = re.compile(r's\d+(?:e\d+)+', re.I)
+_YEAR_TOKEN_RE = re.compile(r'(?:19|20)\d{2}')
+_RES_TOKENS = ('2160p', '1080p', '1080i', '720p', '576p', '480p', '4k')
+
+
+def _release_tokens(name):
+    """Normalised tokens of a release file name (extension stripped)."""
+    base = re.sub(r'\.(mkv|mp4|avi|m4v|ts|webm|srt|ass|ssa|sub|vtt)$', '',
+                  os.path.basename(name or ''), flags=re.I)
+    return _norm(base).split()
+
+
+def _episode_token(tokens):
+    """The season/episode token in a token list ('s01e04'), or ''."""
+    for t in tokens:
+        if _EPISODE_TOKEN_RE.fullmatch(t):
+            return t
+    return ''
+
+
+def _resolution(tokens):
+    """The resolution token ('1080p') in a token list, or ''."""
+    for t in tokens:
+        if t in _RES_TOKENS:
+            return t
+    return ''
+
+
+def _release_tail_tokens(name):
+    """The identifying part of a release name: everything AFTER the year
+    (or from the SxxExx token when there is no year; the whole name when
+    neither is present).
+
+    Full show/movie titles are long and usually abbreviated - the playing
+    file may be 'I.O.O.T.F.2026.1080p.WEBRip...' while the subtitle inside
+    sub.rar spells the title out - so title words are a poor matching key.
+    The tail (SxxExx + quality + source + group) is what stays stable across
+    the variants of one release.
+    """
+    tokens = _release_tokens(name)
+    start = None
+    for i, t in enumerate(tokens):
+        if _YEAR_TOKEN_RE.fullmatch(t):
+            start = i + 1          # 'the file information AFTER the year'
+            break
+    if start is None:
+        for i, t in enumerate(tokens):
+            if _EPISODE_TOKEN_RE.fullmatch(t):
+                start = i
+                break
+    return tokens[start:] if start is not None else tokens
+
+
 def best_match(files, playing_name):
-    """Pick the sub file whose release tag best matches the playing file."""
+    """Pick the sub file whose release tag best matches the playing file.
+
+    Keyed on the release TAIL (everything after the year, e.g.
+    's01e04 1080p hdtv h264 darkflix'), so an abbreviated or differently
+    spelled title cannot sink an otherwise exact episode/quality/group
+    match. Full-name overlap only breaks ties, and a season/episode token
+    mismatch is penalised hard so the wrong episode never wins.
+    """
     if not files:
         return None
-    target = _norm(re.sub(r'\.(mkv|mp4|avi|m4v|ts)$', '',
-                          os.path.basename(playing_name or '')))
-    t_tokens = set(target.split())
+    t_tokens = _release_tokens(playing_name)
+    t_tail = _release_tail_tokens(playing_name)
+    t_sxxexx = _episode_token(t_tokens)
+    t_res = _resolution(t_tokens)
 
     def score(path):
         base = os.path.basename(path)
-        low = base.lower()
-        s = 0
-        base_tokens = set(_norm(re.sub(r'_track\d+.*$', '', base)).split())
-        s += 10 * len(t_tokens & base_tokens)          # release-name overlap
-        if '1080p' in low and '1080p' in target:
-            s += 6
-        if '720p' in low and '720p' in target:
-            s += 5
-        if low.endswith('.srt'):
-            s += 3                                       # prefer srt over ass
-        if re.search(r'720p|480p|hevc|x265|av1', low) and '1080p' in target:
-            s -= 2                                       # wrong resolution
+        stripped = re.sub(r'_track\d+.*$', '', base)
+        b_tokens = _release_tokens(stripped)
+        b_tail = _release_tail_tokens(stripped)
+        tail_overlap = len(set(t_tail) & set(b_tail))
+        full_overlap = len(set(t_tokens) & set(b_tokens))
+        s = 15 * tail_overlap                   # the tail is the matching key
+        s += 2 * (full_overlap - tail_overlap)  # title words only break ties
+        b_sxxexx = _episode_token(b_tokens)
+        if t_sxxexx and b_sxxexx:
+            s += 40 if t_sxxexx == b_sxxexx else -60   # right episode / wrong
+        b_res = _resolution(b_tokens)
+        if t_res and b_res:
+            s += 8 if t_res == b_res else -8           # resolution must agree
+        if base.lower().endswith('.srt'):
+            s += 3                                     # prefer srt over ass
         return s
 
     ranked = sorted(files, key=lambda p: (-score(p), os.path.basename(p)))
@@ -191,37 +274,149 @@ def _slug(name):
     return s or None
 
 
-def release_html_for(name, cache_dir=None):
-    """Release page html for a playing file: cached page first, then the site.
-    Returns html or ''."""
-    slug = _slug(name)
-    if not slug:
+_OOPS_RE = re.compile(r'Oops! That page can', re.I)
+
+
+def _page_identity(html):
+    """The release name a page says it is (its h1), or ''."""
+    try:
+        m = re.search(r'<h1[^>]*>(.*?)</h1>', html or '', re.S | re.I)
+        if not m:
+            return ''
+        t = re.sub(r'<[^>]+>', ' ', m.group(1))
+        t = re.sub(r'&#[0-9]+;|&amp;|&nbsp;', ' ', t)
+        return re.sub(r'\s+', ' ', t).strip()
+    except Exception:
         return ''
+
+
+def _page_matches(html, name):
+    """Does this page really look like the release we are playing?
+
+    The site answers unknown slugs with HTTP 200 and an 'Oops! That page
+    can't be found.' shell, and the search can return near-misses, so every
+    fetched page is checked before it is used or cached. A different
+    episode of the same show is a different release, full stop.
+    """
+    have = _page_identity(html)
+    if not have or _OOPS_RE.search(have):
+        return False
+    want = _release_tokens(name)
+    have_t = _norm(have).split()
+    if not want or not have_t:
+        return False
+    we, he = _episode_token(want), _episode_token(have_t)
+    if we and he and we != he:
+        return False
+    shared = len(set(want) & set(have_t))
+    return shared >= max(2, int(min(len(want), len(have_t)) * 0.5))
+
+
+def _cached_page_html(cache_dir, slug):
+    if not cache_dir or not slug:
+        return ''
+    try:
+        p = os.path.join(cache_dir, slug + '.html')
+        if os.path.exists(p):
+            with open(p, 'r', encoding='utf-8', errors='replace') as f:
+                return f.read()
+    except Exception:
+        pass
+    return ''
+
+
+def _fetch_page(url, timeout=20):
+    try:
+        r = requests.get(url, headers={'User-Agent': UA}, timeout=timeout)
+        if r.status_code == 200:
+            return r.text
+    except Exception:
+        pass
+    return ''
+
+
+def _search_query(name):
+    """Site-search query for a release file name: title words plus the year
+    or episode token, without quality/group noise."""
+    tokens = _release_tokens(name)
+    if not tokens:
+        return ''
+    cut = len(tokens)
+    for i, t in enumerate(tokens):
+        if _YEAR_TOKEN_RE.fullmatch(t) or _EPISODE_TOKEN_RE.fullmatch(t):
+            cut = i + 1
+            break
+    return '.'.join(tokens[:cut])
+
+
+def _search_release_page(name, timeout=15, max_candidates=3):
+    """Site-search fallback for when the slug rebuilt from a file name misses.
+
+    The site slugs release titles differently than stream file names (long
+    titles get abbreviated), so a rebuilt slug can 404. The first result
+    whose page really is this release (h1 vs file name) wins.
+    """
+    q = _search_query(name)
+    if not q:
+        return ''
+    try:
+        r = requests.get('https://search.rlsbb.in/', params={'s': q},
+                         headers={'User-Agent': UA}, timeout=timeout)
+        if r.status_code != 200:
+            return ''
+        cands = []
+        for m in re.finditer(r'entry-title[^>]*>\s*<a[^>]*href="([^"]+)"',
+                             r.text, re.I):
+            u = m.group(1)
+            if u not in cands:
+                cands.append(u)
+        for u in cands[:max_candidates]:
+            html = _fetch_page(u if u.endswith('/') else u + '/', timeout)
+            if html and _page_matches(html, name):
+                _dbg('search fallback found page: %s' % u)
+                return html
+    except Exception as e:
+        _dbg('site search failed: %s' % e)
+    return ''
+
+
+def release_html_for(name, cache_dir=None, page_url=None):
+    """Release page html for a playing file. Returns html or ''.
+
+    Order: the page the user actually browsed (page_url, written by AutoPlay
+    while it drives playback - far more reliable than any slug rebuild), the
+    48 h release cache, the site under the slug rebuilt from the file name,
+    and finally the site search. Pages that are not really this release are
+    never used or cached.
+    """
     html = ''
-    if cache_dir:
-        try:
-            p = os.path.join(cache_dir, slug + '.html')
-            if os.path.exists(p):
-                with open(p, 'r', encoding='utf-8', errors='replace') as f:
-                    html = f.read()
-        except Exception:
+    if page_url:
+        slug = page_url.rstrip('/').rsplit('/', 1)[-1]
+        html = _cached_page_html(cache_dir, slug)
+        if 'nfo.protected.to' not in html:
+            html = _fetch_page(page_url) or html
+        if not _page_matches(html, name):
             html = ''
-    if 'nfo.protected.to' not in html:
-        try:
-            r = requests.get('https://post.rlsbb.in/%s/' % slug,
-                             headers={'User-Agent': UA}, timeout=20)
-            if r.status_code == 200:
-                html = r.text
-        except Exception:
-            pass
+    if not html:
+        slug = _slug(name)
+        if slug:
+            html = _cached_page_html(cache_dir, slug)
+            if 'nfo.protected.to' not in html:
+                fetched = _fetch_page('https://post.rlsbb.in/%s/' % slug)
+                if fetched and _page_matches(fetched, name):
+                    html = fetched
+            if html and not _page_matches(html, name):
+                html = ''
+    if not html:
+        html = _search_release_page(name)
     return html or ''
 
 
-def auto_attach(playing_url, name, cache_dir=None):
+def auto_attach(playing_url, name, cache_dir=None, page_url=None):
     """High level: find the release's page, pull its sub.rar, extract and
     return the best-matching subtitle path (or None). Never raises."""
     try:
-        html = release_html_for(name, cache_dir)
+        html = release_html_for(name, cache_dir, page_url=page_url)
         if not html:
             _dbg('no release page for %s' % name)
             return None

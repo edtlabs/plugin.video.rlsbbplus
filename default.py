@@ -1886,6 +1886,11 @@ AUTOPLAY_SKIP_FILE = os.path.join(control.dataPath, 'autoplay_skip')
 # which source link the loop is on right now - the skip key (act=current) has
 # no URL of its own, it skips whatever is on screen.
 AUTOPLAY_CURRENT_FILE = os.path.join(control.dataPath, 'autoplay_current')
+# the release page this AutoPlay run is walking - the service's auto-subtitles
+# reads it, because the site's page slugs cannot reliably be rebuilt from a
+# stream file name (long titles get abbreviated) and a wrong slug means the
+# Subtitles link is never found at all
+AUTOPLAY_RELEASE_FILE = os.path.join(control.dataPath, 'autoplay_release')
 
 
 def _current_autoplay_source():
@@ -2652,22 +2657,52 @@ def AutoPlay(url, img=None, plot=''):
     # any busy dialog a moment to clear, and if one is stubborn, run without a
     # progress dialog at all rather than risk taking the app down with it.
     progress = None
-    try:
-        deadline_busy = time.time() + 5
-        while time.time() < deadline_busy:
-            try:
-                if not xbmc.getCondVisibility('Window.IsActive(DialogBusy.xml)'):
-                    break
-            except BaseException:
-                break
-            monitor.waitForAbort(0.25)
-        if not xbmc.getCondVisibility('Window.IsActive(DialogBusy.xml)'):
+
+    def _busy_dialog_clear():
+        try:
+            return not xbmc.getCondVisibility('Window.IsActive(DialogBusy.xml)')
+        except BaseException:
+            return True
+
+    def _open_progress(message='Fetching sources...'):
+        """Put the corner progress dialog on screen (unless one already is).
+
+        No-ops safely when a busy dialog will not clear: running without the
+        dialog beats taking the app down with a concurrent-dialog crash.
+        """
+        nonlocal progress
+        if progress is not None:
+            return True
+        try:
+            deadline_busy = time.time() + 5
+            while time.time() < deadline_busy and not _busy_dialog_clear():
+                monitor.waitForAbort(0.25)
+            if not _busy_dialog_clear():
+                addon.log('AUTOPLAY: busy dialog present, running without progress dialog')
+                return False
             progress = xbmcgui.DialogProgressBG()
-            progress.create('ReleaseBB AutoPlay', 'Fetching sources...')
-        else:
-            addon.log('AUTOPLAY: busy dialog present, running without progress dialog')
-    except BaseException as e:
-        addon.log('AUTOPLAY: progress dialog unavailable: %s' % e)
+            progress.create('ReleaseBB AutoPlay', message)
+            return True
+        except BaseException as e:
+            addon.log('AUTOPLAY: progress dialog unavailable: %s' % e)
+            progress = None
+            return False
+
+    def _close_progress():
+        """Take the corner dialog off the screen.
+
+        It is only useful while sources are fetched and resolved. Once
+        something actually plays, the hint text in the corner of the picture
+        is pure distraction - so it stays closed for the whole playback and
+        only comes back if another source is attempted.
+        """
+        nonlocal progress
+        if progress is None:
+            return
+        try:
+            progress.close()
+        except BaseException:
+            pass
         progress = None
 
     def _progress(percent, message):
@@ -2678,6 +2713,8 @@ def AutoPlay(url, img=None, plot=''):
         except BaseException:
             pass
 
+    _open_progress()
+
     cancelled = False
     # marker for the background service: while it exists, AutoPlay is driving
     # playback, so the service keeps its hands off (no resume prompt, no
@@ -2685,6 +2722,12 @@ def AutoPlay(url, img=None, plot=''):
     try:
         with open(AUTOPLAY_ACTIVE_FILE, 'w') as fh:
             fh.write(str(time.time()))
+    except OSError:
+        pass
+    # and which release page this run is walking, for the auto-subtitles
+    try:
+        with open(AUTOPLAY_RELEASE_FILE, 'w') as fh:
+            fh.write(url or '')
     except OSError:
         pass
     try:
@@ -2795,6 +2838,9 @@ def AutoPlay(url, img=None, plot=''):
             label = link.rstrip('/').split('/')[-1].replace('.html', '')
             tier = _quality_tier(link)
             qlabel = ['1080p', '720p', 'unknown', 'low-res', '4K'][tier]
+            # the dialog was closed while the previous source played; it
+            # comes back for this attempt
+            _open_progress()
             _progress(int(idx * 100.0 / total),
                       'Source %d/%d [%s] %s\nBack/0 = stop all  |  menu button/X = skip this one'
                       % (idx + 1, total, qlabel, label))
@@ -2838,6 +2884,9 @@ def AutoPlay(url, img=None, plot=''):
             player.ended = False
             _note_autoplay_current(link)
             player.play(direct, liz)
+            # something is about to be on screen: the corner dialog goes away
+            # for the whole playback and only returns for another attempt
+            _close_progress()
 
             # wait for playback to actually start
             deadline = time.time() + 30
@@ -2956,7 +3005,8 @@ def AutoPlay(url, img=None, plot=''):
                 os.remove(AUTOPLAY_ACTIVE_FILE)
         except OSError:
             pass
-        for _stale in (AUTOPLAY_CURRENT_FILE, AUTOPLAY_SKIP_FILE):
+        for _stale in (AUTOPLAY_CURRENT_FILE, AUTOPLAY_SKIP_FILE,
+                       AUTOPLAY_RELEASE_FILE):
             try:
                 if os.path.exists(_stale):
                     os.remove(_stale)

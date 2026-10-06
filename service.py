@@ -230,6 +230,29 @@ def _name_from_url(url):
         return ''
 
 
+def _autoplay_release_page():
+    """The release page URL AutoPlay is currently walking, or ''.
+
+    sitesubs used to rebuild the release-page slug from the stream file
+    name, but the site slugs release titles differently than file names
+    (long titles get abbreviated), so the rebuilt slug 404'd and the
+    Subtitles link was never found. AutoPlay writes the page it is actually
+    walking to autoplay_release; that page is the ground truth.
+    """
+    try:
+        p = os.path.join(DATA_PATH, 'autoplay_release')
+        if os.path.exists(p):
+            with open(p) as f:
+                line = (f.read().strip().splitlines() or [''])[0]
+        else:
+            line = ''
+    except Exception:
+        return ''
+    if line.startswith(('http://', 'https://')):
+        return line
+    return ''
+
+
 def auto_subtitles(player, url, tag):
     """Find + load the best subtitle for what is playing."""
     title = ''
@@ -262,10 +285,15 @@ def auto_subtitles(player, url, tag):
     if url.startswith(('http://', 'https://')) and (
             ADDON.getSetting('subtitle.site') or 'true') == 'true':
         try:
+            # reload sitesubs from disk, so a sitesubs.py fix goes live on
+            # the next playback start instead of at the next Kodi restart
+            import sys
+            sys.modules.pop('resources.lib.modules.sitesubs', None)
             from resources.lib.modules import sitesubs
             fname = url.split('?')[0].rstrip('/').split('/')[-1]
             pick = sitesubs.auto_attach(
-                url, fname, cache_dir=os.path.join(DATA_PATH, 'release-cache'))
+                url, fname, cache_dir=os.path.join(DATA_PATH, 'release-cache'),
+                page_url=_autoplay_release_page() or None)
             if pick:
                 player.setSubtitles(pick)
                 xbmcgui.Dialog().notification(
