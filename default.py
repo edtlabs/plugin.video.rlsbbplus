@@ -300,7 +300,7 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                 mode = 'GetPack' if 'tv-packs' in url else 'GetLinks'
                 # section may be absent on the Next-Page call (older dirs never passed it)
                 kind = 'tv' if ('tv' in str(section) or 'tv-packs' in str(url)) else 'movie'
-                cm = [_trailer_cm(raw_name, kind)] + allfun
+                cm = [_trailer_cm(raw_name, kind, None, movieUrl)] + allfun
                 addon.add_directory({'mode': mode, 'section': section, 'url': movieUrl, 'img': img, 'plot': desc},
                                     {'title': name, 'plot': desc}, cm, img=img, fanart=FANART)
             if 'next page-numbers' not in html:
@@ -856,6 +856,14 @@ def GetLinks(section, url, img, plot):  # Get Links
         html = read_release_cache(url) or cloudflare_mode(url)
         if html:
             write_release_cache(url, html)
+        # keep the release page URL: the loop below shadows 'url' with each
+        # source link, and the Trailer context menu needs the page (its own
+        # heading carries the exact youtube trailer link).
+        release_url = url
+        # listings sometimes arrive with plot 'N/A' (recommended row, RSS,
+        # stale cache) - the article heading always has the real synopsis.
+        if plot in (None, '', 'N/A') and html:
+            plot = _release_plot(html) or plot
 
 # AutoPlay entry: try each source until one plays.
         # is_folder MUST be True, and the container MUST be finalized below.
@@ -961,7 +969,7 @@ def GetLinks(section, url, img, plot):  # Get Links
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
                 t_kind = 'tv' if (metadata or {}).get('season') else 'movie'
-                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'))] + cm
+                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'), release_url)] + cm
                 addon.add_directory(
                     {'mode': 'PlayVideo', 'url': link, 'metadata': metadata_json, 'img': img, 'title': name, 'plot': plot},
                     {'title': title, 'plot': plot}, cm, img=img, fanart=FANART, is_folder=False)
@@ -985,7 +993,7 @@ def GetLinks(section, url, img, plot):  # Get Links
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
                 t_kind = 'tv' if (metadata or {}).get('season') else 'movie'
-                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'))] + cm
+                cm = [_trailer_cm(name, t_kind, (metadata or {}).get('year'), release_url)] + cm
                 addon.add_directory(
                     {'mode': 'PlayVideo', 'url': link, 'metadata': metadata_json, 'img': img, 'title': name, 'plot': plot},
                     {'title': title, 'plot': plot}, cm, img=img, fanart=FANART, is_folder=False)
@@ -1117,7 +1125,40 @@ def _tmdb_trailer_id(title, year, kind):
     return best
 
 
-def resolve_trailer(name, year=None, kind=None, show_dialog=True):
+def _site_trailer_id(url):
+    """Direct YouTube trailer link from the release page itself.
+
+    The article heading carries '<a href="https://www.youtube.com/watch?v=..."
+    >Trailer</a>' (and the per-variant 'Links:' rows often repeat it). This is
+    the ground truth for THIS release - unlike the TMDB lookup, which needs a
+    reachable themoviedb.org and a correct title/year guess.
+    """
+    try:
+        html = read_release_cache(url) or cloudflare_mode(url, timeout='30')
+        if not html:
+            return None
+        if isinstance(html, bytes):
+            html = html.decode('utf-8', 'ignore')
+        vids = []
+        # anchors whose visible text says Trailer (heading or variant Links row)
+        for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>\s*Trailer\s*</a>', html, re.I):
+            v = re.search(r'(?:youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/)([A-Za-z0-9_-]{11})', m.group(1))
+            if v and v.group(1) not in vids:
+                vids.append(v.group(1))
+        if not vids:
+            # any other youtube link sitting in the heading area
+            head = re.search(r'<div class="entry-content">(.+?)(?:<p[^>]*>\s*<strong>Links:|</article>)', html, re.DOTALL)
+            if head:
+                for v in re.finditer(r'youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})', head.group(1)):
+                    if v.group(1) not in vids:
+                        vids.append(v.group(1))
+        addon.log('TRAILER: site links for %s -> %s' % (url, vids))
+        return vids[0] if vids else None
+    except BaseException:
+        return None
+
+
+def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
     try:
         if not kind:
             kind = 'tv' if _is_tv_release(name) else 'movie'
@@ -1125,8 +1166,13 @@ def resolve_trailer(name, year=None, kind=None, show_dialog=True):
             _, year = _parse_release_name(name)
         title, _ = _parse_release_name(name)
         addon.log('TRAILER: name=%r -> title=%r year=%r kind=%s' % (name, title, year, kind))
-        vid = _tmdb_trailer_id(title, year, kind)
-        addon.log('TRAILER: tmdb lookup -> %s' % vid)
+        # 1) the release page's own Trailer link: exact video for this release
+        vid = _site_trailer_id(url) if url else None
+        addon.log('TRAILER: site lookup -> %s' % vid)
+        # 2) TMDB fallback (needs themoviedb.org reachable + title guess)
+        if not vid:
+            vid = _tmdb_trailer_id(title, year, kind)
+            addon.log('TRAILER: tmdb lookup -> %s' % vid)
         if not vid:
             if show_dialog:
                 control.infoDialog('No trailer found for "' + title + '"', NAME, ICON, 4000)
@@ -1148,11 +1194,12 @@ def resolve_trailer(name, year=None, kind=None, show_dialog=True):
             control.infoDialog('Trailer lookup failed', NAME, ICON, 4000)
 
 
-def _trailer_cm(name, kind=None, year=None):
+def _trailer_cm(name, kind=None, year=None, url=None):
     # context-menu item that replaces "Play next" position (addon items render on top)
     return ('[COLOR lime]Trailer[/COLOR]',
-            'RunPlugin(plugin://plugin.video.releaseBB/?mode=play_trailer&t_title=%s&t_year=%s&t_kind=%s)'
-            % (quote_plus(str(name)), quote_plus(str(year or '')), quote_plus(str(kind or ''))))
+            'RunPlugin(plugin://plugin.video.releaseBB/?mode=play_trailer&t_title=%s&t_year=%s&t_kind=%s&t_url=%s)'
+            % (quote_plus(str(name)), quote_plus(str(year or '')), quote_plus(str(kind or '')),
+               quote_plus(str(url or ''))))
 
 
 ##########################
@@ -3111,15 +3158,31 @@ def ExtractIMDB(html):
 def Sinopsis(txt):
     OPEN = six.ensure_str(txt.encode('utf8'))
     try:
-        try:
-            if 'Plot' in OPEN:
-                Sinopsis = re.findall('(Plot:.+?)</p>', OPEN, re.DOTALL)[0]
-            else:
-                Sinopsis = re.findall('</p>\n<p>(.+?)</p><p>', OPEN, re.DOTALL)[0]
-
-        except IndexError:
-            Sinopsis = re.findall('</p>\n<p>(.+?)</p>\n<p style', OPEN, re.DOTALL)[0]
-        part = re.sub(r'<.*?>', '', Sinopsis)
+        block = None
+        m = re.search(r'Plot:.+?</p>', OPEN, re.DOTALL)
+        if m:
+            # movies: <p><strong>Plot:</strong> ...</p>
+            block = m.group(0)
+        else:
+            # TV entries (and some movies) carry NO "Plot:" label - the
+            # synopsis is the first paragraph with real prose:
+            #   <p><strong>Season 2, Episode 05 - </strong><br />Zara assembles...</p>
+            # The old fallbacks required a literal </p>\n<p> newline pair the
+            # site no longer emits, so every TV listing showed plot "N/A".
+            for p in re.findall(r'<p[^>]*>(.*?)</p>', OPEN, re.DOTALL):
+                t = re.sub(r'<[^>]+>', ' ', p)
+                t = re.sub(r'\s+', ' ', t).replace('&#8211;', '-').strip()
+                if len(t) < 40:
+                    continue  # poster image / short stub
+                if t.lower().startswith(('links:', 'release name:', 'download', 'genre:', 'awards')):
+                    continue  # structural rows, not the plot
+                if re.search(r'\b(NFO|RAPiDGATOR|NiTROFLARE|UPLOADY|Screenshot|Torrent|Single File|H264|x264|HDTV|WEB-DL|BDRip)\b', t, re.I):
+                    continue  # host/links block, not prose
+                block = p
+                break
+        if not block:
+            return 'N/A'
+        part = re.sub(r'<.*?>', '', block)
         part = re.sub(r'\.\s+', '.', part)
         desc = clear_Title(part)
         if six.PY2:
@@ -3129,6 +3192,27 @@ def Sinopsis(txt):
         return desc
     except BaseException:
         return 'N/A'
+
+
+def _release_plot(html):
+    """Plot/synopsis from the release page heading (entry-content).
+
+    Listings sometimes reach GetLinks with plot 'N/A' (recommended row, RSS,
+    stale cache); the article heading always has it - 'Plot:' for movies, the
+    'Season N, Episode NN - ...' paragraph for TV.
+    """
+    try:
+        if not html:
+            return None
+        if isinstance(html, bytes):
+            html = html.decode('utf-8', 'ignore')
+        m = re.search(r'<div class="entry-content">(.+?)</article>', html, re.DOTALL)
+        if not m:
+            return None
+        d = Sinopsis(m.group(1))
+        return None if d in ('N/A', '', None) else d
+    except BaseException:
+        return None
 
 
 def search_menu():
@@ -3266,7 +3350,8 @@ elif mode == 'play_trailer':
     _tn = addon.queries.get('t_title') or title or ''
     _ty = addon.queries.get('t_year') or None
     _tk = addon.queries.get('t_kind') or None
-    resolve_trailer(_tn, _ty, _tk)
+    _tu = addon.queries.get('t_url') or None
+    resolve_trailer(_tn, _ty, _tk, url=_tu)
 elif mode == 'autoplay':
     AutoPlay(url, img, plot)
 elif mode == 'autoplay_skip':
