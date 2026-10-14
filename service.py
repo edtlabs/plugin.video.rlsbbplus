@@ -7,6 +7,9 @@
 #     service.subtitles.opensubtitles addon settings.
 #  2. Keymap self-install: maps the '0' key to RunPlugin(autoplay_cancel) so
 #     AutoPlay can always be cancelled, even before anything starts playing.
+#     The mapping lives in resources/lib/modules/keymap.py and is also
+#     refreshed (and reloaded live) by default.py, so a fixed mapping does not
+#     have to wait for the next Kodi restart.
 #  3. AutoPlay cancel: the autoplay_cancel plugin route writes a flag file
 #     that the running AutoPlay loop polls every 0.5 s.
 
@@ -27,54 +30,23 @@ ADDON_ID = ADDON.getAddonInfo('id')
 DATA_PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
 NAME = 'ReleaseBB'
 
-KEYMAP_CONTENT = u"""<keymap>
-  <global>
-    <keyboard>
-      <key id="61488">RunPlugin(plugin://%s/?mode=autoplay_cancel)</key>
-      <key id="88">RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)</key>
-    </keyboard>
-    <remote>
-      <zero>RunPlugin(plugin://%s/?mode=autoplay_cancel)</zero>
-    </remote>
-  </global>
-  <fullscreenvideo>
-    <remote>
-      <menu>RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)</menu>
-    </remote>
-  </fullscreenvideo>
-</keymap>""" % (ADDON_ID, ADDON_ID, ADDON_ID, ADDON_ID)
-
-
 def log(msg, level=xbmc.LOGINFO):
     xbmc.log('%s [service]: %s' % (NAME, msg), level)
 
 
 def _ensure_keymap():
-    """Install our keymap on first run, and refresh it when it is out of date.
+    """Install/refresh the keymap and make it live (see control.ensure_keymap()).
 
-    The X key (skip the source on screen) was added in 2.2.23. A keymap that
-    is merely present but stale - written by an older build - would keep the
-    user without the skip key until Kodi restarted, so the content is
-    compared and rewritten when it differs.
+    The content lives in control.py: default.py refreshes the same file on
+    every plugin open, and a keymap that is merely present but stale looks
+    installed while doing nothing - which is how the 0 key stayed broken for a
+    week (a window section in Kodi's own keymaps shadowed the global mapping;
+    see the comment block above KEYMAP in control.py).
     """
     try:
-        km_dir = xbmcvfs.translatePath('special://profile/keymaps/')
-        km_file = os.path.join(km_dir, 'releasebb.xml')
-        current = None
-        if xbmcvfs.exists(km_file):
-            f = xbmcvfs.File(km_file)
-            current = f.read()
-            f.close()
-        if current == KEYMAP_CONTENT:
-            return
-        if not xbmcvfs.exists(km_dir):
-            xbmcvfs.mkdir(km_dir)
-        f = xbmcvfs.File(km_file, 'w')
-        f.write(KEYMAP_CONTENT.encode('utf-8'))
-        f.close()
-        log('keymap %s (0 = stop AutoPlay, X = skip this source); takes '
-            'effect after Kodi restart'
-            % ('installed' if current is None else 'updated'))
+        from resources.lib.modules import control
+        if control.ensure_keymap():
+            log('keymap written and reloaded live (0 = stop)')
     except Exception as e:
         log('keymap install failed: %s' % e, xbmc.LOGWARNING)
 

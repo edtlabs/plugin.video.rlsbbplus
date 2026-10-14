@@ -84,6 +84,17 @@ title = addon.queries.get('title', None)
 img = addon.queries.get('img', None)
 text = addon.queries.get('text', None)
 plot = addon.queries.get('plot', None)
+
+# Keep the on-box keymap current, and make it live. Kodi reads keymaps once,
+# at startup, so a mapping the service wrote earlier (or an older build wrote)
+# would otherwise sit on disk unused until the next restart - which is how the
+# 0 key stayed broken while the file on the box looked right. Cheap: one small
+# file read, and a write + ReloadKeymaps only when the content really differs.
+try:
+    control.ensure_keymap()
+except BaseException:
+    pass
+
 ##### paths ##########
 ADDON = control.addon()
 FANART = ADDON.getAddonInfo('fanart')
@@ -2295,6 +2306,46 @@ def show_skipped_sources():
                            NAME, ICON, 3000)
 
 
+def _handle_autoplay_cancel():
+    """The 0/STOP key: stop AutoPlay, and the stream it is playing.
+
+    Until 2.2.28 this was never reached while a video was on screen: Kodi's
+    own remote.xml maps <zero> to Number0 inside <FullscreenVideo>, and a
+    window section beats <global>, so pressing 0 ran Kodi's seek-to-0% -
+    the picture jumped back to the start and re-buffered, which is the "it
+    will not stop and it rescans" report. The keymap now repeats the binding
+    in every window Kodi shadows (see ensure_keymap() in control.py).
+
+    It also has to survive being hammered: Kodi starts a RunPlugin invocation
+    per keypress, and holding the button repeats, so every branch here stays
+    cheap, never blocks, and never opens a modal dialog.
+    """
+    autoplay = os.path.exists(AUTOPLAY_ACTIVE_FILE)
+    playing = False
+    try:
+        playing = xbmc.Player().isPlaying()
+    except BaseException:
+        pass
+    # latch the loop first: a run that is still fetching or resolving sources
+    # has to stop even when nothing is on screen yet
+    _write_autoplay_cancel()
+    if playing:
+        try:
+            xbmc.Player().stop()
+        except BaseException:
+            pass
+    if autoplay:
+        # An AutoPlay run builds a playlist holding its own directory entry and
+        # Kodi advances back into it after a stop, so it has to be emptied here.
+        # Outside AutoPlay that playlist belongs to the user - leave it alone.
+        _clear_playlist_on_exit('0/STOP pressed')
+        control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopped', NAME, ICON, 2500)
+    elif playing:
+        addon.log('AUTOPLAY: 0/STOP stopped playback (no run active)')
+    else:
+        addon.log('AUTOPLAY: 0/STOP with nothing playing and no run active')
+
+
 def _write_autoplay_cancel():
     """Create the cancel flag file; a running AutoPlay loop picks it up within
     ~0.5 s via _autoplay_cancel_check(). Called by the router and the service."""
@@ -3359,19 +3410,7 @@ elif mode == 'autoplay_skip':
 elif mode == 'show_skipped':
     show_skipped_sources()
 elif mode == 'autoplay_cancel':
-    _write_autoplay_cancel()
-    try:
-        xbmc.Player().stop()
-    except Exception:
-        pass
-    # Pressing 0/STOP means "I am done with this release". Clearing the
-    # playlist stops Kodi from advancing back into the AUTOPLAY entry and
-    # starting the same release again after the stop.
-    try:
-        _clear_playlist_on_exit()
-    except Exception:
-        pass
-    control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopping...', NAME, ICON, 2000)
+    _handle_autoplay_cancel()
 elif mode == 'sitesubs':
     # attach the release's own site subtitle to whatever is playing now
     try:

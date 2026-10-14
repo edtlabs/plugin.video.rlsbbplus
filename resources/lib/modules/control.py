@@ -285,3 +285,213 @@ def open_git(url=None):
 
 
 
+# ---------------------------------------------------------------------------
+# The addon's keymap: 0 stops AutoPlay, and the stream it is playing.
+#
+# It lives here, not in a module of its own, for a practical reason: the box's
+# add-on directories are app-owned and not group-writable, so a *new* file can
+# only arrive with a zip install, never with a plain file copy over adb.
+# control.py already exists on the box and both default.py and service.py can
+# import it, so the mapping stays in one place instead of drifting between two.
+#
+# Two facts about Kodi keymaps, both of which cost us a working 0 key:
+#
+# 1. A window section beats <global>. Kodi's own remote.xml maps
+#    <zero>Number0</zero> inside <FullscreenVideo>, and its keyboard.xml maps
+#    <zero>Number0</zero> in <global> for the keyboard device. A
+#    <global><remote><zero> of ours is therefore never consulted while a video
+#    is on screen: pressing 0 ran Number0 (Kodi's seek-to-0%) and the stream
+#    restarted from the beginning - which looks exactly like "it will not stop
+#    and it rescans". The mapping is repeated in every window section Kodi
+#    shadows; see KEYMAP_WINDOW_SECTIONS.
+#
+# 2. The files are read at startup. A rewritten keymap only takes effect after
+#    a Kodi restart *unless* Kodi is asked to re-read them, which is what the
+#    ReloadKeymaps builtin does - see ensure_keymap().
+
+KEYMAP_FILE = 'releasebb.xml'
+# Where the mapping Kodi was last told to load is recorded, so "is the live
+# keymap the one on disk?" can be answered without ever reloading needlessly.
+KEYMAP_STATE_FILE = 'keymap_loaded'
+KEYMAP_ADDON_ID = 'plugin.video.releaseBB'
+KEYMAP_CANCEL = 'RunPlugin(plugin://%s/?mode=autoplay_cancel)' % KEYMAP_ADDON_ID
+KEYMAP_SKIP = 'RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)' % KEYMAP_ADDON_ID
+
+# Kodi lower-cases window names when it parses a keymap.
+#   fullscreenvideo - the picture is on screen with no OSD up (0 = Number0 there)
+#   fullscreeninfo  - the info pane over fullscreen video
+#   videoosd        - the player OSD (0 with the OSD up types a digit to seek to)
+#   videos          - the release listing itself, which is where the user sits
+#                     while AutoPlay fetches and resolves sources, and where
+#                     Kodi's own <Videos><remote><zero>Queue</zero> lives
+KEYMAP_WINDOW_SECTIONS = ('fullscreenvideo', 'fullscreeninfo', 'videoosd', 'videos')
+
+KEYMAP = u"""<keymap>
+  <global>
+    <keyboard>
+      <key id="61488">%(cancel)s</key>
+      <key id="88">%(skip)s</key>
+    </keyboard>
+    <remote>
+      <zero>%(cancel)s</zero>
+    </remote>
+  </global>
+  <fullscreenvideo>
+    <keyboard>
+      <zero>%(cancel)s</zero>
+      <key id="61488">%(cancel)s</key>
+    </keyboard>
+    <remote>
+      <zero>%(cancel)s</zero>
+      <menu>%(skip)s</menu>
+    </remote>
+  </fullscreenvideo>
+  <fullscreeninfo>
+    <keyboard>
+      <zero>%(cancel)s</zero>
+      <key id="61488">%(cancel)s</key>
+    </keyboard>
+    <remote>
+      <zero>%(cancel)s</zero>
+    </remote>
+  </fullscreeninfo>
+  <videoosd>
+    <keyboard>
+      <zero>%(cancel)s</zero>
+      <key id="61488">%(cancel)s</key>
+    </keyboard>
+    <remote>
+      <zero>%(cancel)s</zero>
+    </remote>
+  </videoosd>
+  <videos>
+    <keyboard>
+      <zero>%(cancel)s</zero>
+      <key id="61488">%(cancel)s</key>
+    </keyboard>
+    <remote>
+      <zero>%(cancel)s</zero>
+      <zero mod="longpress">Queue</zero>
+    </remote>
+  </videos>
+</keymap>""" % {'cancel': KEYMAP_CANCEL, 'skip': KEYMAP_SKIP}
+
+
+def keymap_log(msg):
+    try:
+        xbmc.log('ReleaseBB [keymap]: %s' % msg, xbmc.LOGINFO)
+    except Exception:
+        pass
+
+
+def keymap_path():
+    return os.path.join(translatePath('special://profile/keymaps/'), KEYMAP_FILE)
+
+
+def keymap_read():
+    """The keymap file as text, or None when it is not there yet."""
+    try:
+        target = keymap_path()
+        if not xbmcvfs.exists(target):
+            return None
+        handle = xbmcvfs.File(target)
+        try:
+            return handle.read()
+        finally:
+            handle.close()
+    except Exception as e:
+        keymap_log('could not read %s: %s' % (KEYMAP_FILE, e))
+        return None
+
+
+def write_keymap(content=None):
+    content = KEYMAP if content is None else content
+    folder = os.path.dirname(keymap_path())
+    if not xbmcvfs.exists(folder):
+        xbmcvfs.mkdirs(folder)
+    handle = xbmcvfs.File(keymap_path(), 'w')
+    try:
+        handle.write(content.encode('utf-8'))
+    finally:
+        handle.close()
+
+
+def reload_keymaps():
+    """Ask Kodi to re-read the keymap files (the ReloadKeymaps builtin).
+
+    Kodi reads them once, at startup, so without this a fixed mapping sits on
+    disk until the next restart - which is how the 0 key stayed broken while
+    the file on the box looked correct. Kodi posts the builtin to its app
+    thread, so calling it from a plugin invocation is safe.
+    """
+    try:
+        execute('ReloadKeymaps')
+        keymap_log('keymaps reloaded (ReloadKeymaps)')
+        return True
+    except Exception as e:
+        keymap_log('keymap reload failed: %s - it applies after a Kodi restart' % e)
+        return False
+
+
+def keymap_up_to_date():
+    return keymap_read() == KEYMAP
+
+
+def _keymap_state_path():
+    return os.path.join(dataPath, KEYMAP_STATE_FILE)
+
+
+def _keymap_state():
+    """The mapping we last made live, or None when we never recorded one."""
+    try:
+        target = _keymap_state_path()
+        if not xbmcvfs.exists(target):
+            return None
+        handle = xbmcvfs.File(target)
+        try:
+            return handle.read()
+        finally:
+            handle.close()
+    except Exception:
+        return None
+
+
+def _save_keymap_state(content):
+    try:
+        handle = xbmcvfs.File(_keymap_state_path(), 'w')
+        try:
+            handle.write(content.encode('utf-8'))
+        finally:
+            handle.close()
+    except Exception as e:
+        keymap_log('could not record the loaded keymap: %s' % e)
+
+
+def ensure_keymap():
+    """Install/refresh the keymap and make it live. True when it was written.
+
+    Called by the service on start and by default.py on every plugin open: the
+    service only runs once per Kodi session, and the 0 key has to work for the
+    video the user is about to start, not the next session.
+
+    Two separate questions, because they answer differently:
+      * is the file on disk the mapping we ship? (write it when it is not)
+      * is the mapping Kodi is using the one on disk? Kodi reads keymaps once,
+        at startup, so anything that changes the file while Kodi is running -
+        our own write, a file pushed over adb, a zip install - stays invisible
+        until Kodi is asked to re-read. The last mapping we made live is
+        recorded in the profile dir, so this costs one small file read per
+        call and reloads only when the answer really is no. If we just wrote
+        the file, the live mapping is stale by definition.
+    """
+    on_disk = keymap_read()
+    written = on_disk != KEYMAP
+    if written:
+        write_keymap()
+        keymap_log('keymap %s (0 = stop AutoPlay and the stream it is playing)'
+                   % ('installed' if on_disk is None else 'updated'))
+    if not written and _keymap_state() == KEYMAP:
+        return written
+    if reload_keymaps():
+        _save_keymap_state(KEYMAP)
+    return written
