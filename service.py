@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ReleaseBB background service (rewritten 2026-10-01):
+# RLSBB+ background service (rewritten 2026-10-01):
 #  1. Auto-subtitles: when playback starts, search OpenSubtitles (hash for
 #     local files, title/season/episode fallback for http streams) and load
 #     the best match automatically via Player.setSubtitles(). Uses anonymous
@@ -25,10 +25,10 @@ import xbmcvfs
 import xbmcaddon
 import xbmcgui
 
-ADDON = xbmcaddon.Addon('plugin.video.releaseBB')
+ADDON = xbmcaddon.Addon('plugin.video.rlsbbplus')
 ADDON_ID = ADDON.getAddonInfo('id')
 DATA_PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
-NAME = 'ReleaseBB'
+NAME = 'RLSBB+'
 
 def log(msg, level=xbmc.LOGINFO):
     xbmc.log('%s [service]: %s' % (NAME, msg), level)
@@ -762,7 +762,21 @@ class RBBPlayer(xbmc.Player):
 
 
 
+def _carry_over_profile():
+    """Copy the pre-rename add-on's settings/state in (see control.py).
+
+    Runs before this process reads any setting, so the first invocation
+    after the rename sees the user's real configuration, not defaults.
+    """
+    try:
+        from resources.lib.modules import control
+        control.migrate_legacy_profile()
+    except Exception as e:
+        log('profile carry-over failed: %s' % e, xbmc.LOGWARNING)
+
+
 def main():
+    _carry_over_profile()
     _ensure_keymap()
     log('service started (auto-subs: %s)' % (ADDON.getSetting('subtitle.auto') or 'true'))
     log('end-of-playback: stop-not-replay=%s, resume-prompt=%s'

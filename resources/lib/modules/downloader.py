@@ -80,7 +80,7 @@ def doDownload(url, dest, title, image, headers):
     resp = getResponse(url, headers, 0)
 
     if not resp:
-        xbmcgui.Dialog().ok('ReleaseBB', dest, 'Download failed', 'No response from server')
+        xbmcgui.Dialog().ok('RLSBB+', dest, 'Download failed', 'No response from server')
         return
     try:    content = int(resp.headers['Content-Length'])
     except: content = 0
@@ -92,7 +92,7 @@ def doDownload(url, dest, title, image, headers):
         print "Download is resumable"
 
     if content < 1:
-        xbmcgui.Dialog().ok('ReleaseBB', file, 'Unknown filesize', 'Unable to download')
+        xbmcgui.Dialog().ok('RLSBB+', file, 'Unknown filesize', 'Unable to download')
         return
 
     size = 1024 * 1024
@@ -108,7 +108,7 @@ def doDownload(url, dest, title, image, headers):
     resume  = 0
     sleep   = 0
 
-    if xbmcgui.Dialog().yesno('ReleaseBB' + ' - Confirm Download', file, 'Complete file is %dMB' % mb, 'Continue with download?', 'Confirm',  'Cancel') == 1:
+    if xbmcgui.Dialog().yesno('RLSBB+' + ' - Confirm Download', file, 'Complete file is %dMB' % mb, 'Continue with download?', 'Confirm',  'Cancel') == 1:
         return
 
     # print 'Download File Size : %dMB %s ' % (mb, dest)

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.releaseBB" version="2.2.28" name="Release[COLOR orange][B]BB[/B][/COLOR]" provider-name="Bugatsinho">
+<addon id="plugin.video.rlsbbplus" version="2.3.0" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -15,18 +15,24 @@
   </extension>
   <extension point="xbmc.service" library="service.py" start="startup" />
   <extension point="xbmc.addon.metadata">
-    <summary>Browse Release[COLOR orange][B]BB[/B][/COLOR]</summary>
-    <description>Stream a wide selection of scene release movies and Tv shows from releaseBB....
+    <summary>Browse RLSBB - scene release movies and TV shows</summary>
+    <description>Stream a wide selection of scene release movies and Tv shows from the rlsbb release blog (ReleaseBB).
+      RLSBB+ is a fork of Bugatsinho's plugin.video.releaseBB (the legacy ReleaseBB line), which is itself built on the work of @MrEntertainRepo - CREDITS and all original authorship stay with them; this fork carries it forward for current Kodi.
       [COLOR red][B][I]YOU will need a Real-Debrid / Premiumize / Alldebrid account for this add-on[/B][/I][/COLOR]
-      [COLOR gold][B][I]YOU can find FREE links also!!![/B][/I][/COLOR]
-      CREDITS to @MrEntertainRepo original dev of the add-on</description>
+      [COLOR gold][B][I]YOU can find FREE links also!!![/B][/I][/COLOR]</description>
     <platform>all</platform>
     <disclaimer lang="en">All the movies on this add-on are hosted on the third party sites and uploaded by other people. We are not responsible for any content that hosted on on the third-party sites. If you have any legal issues please contact appropriate video owners hosters.</disclaimer>
-    <website>https://bugatsinho.github.io/</website>
-    <twitter>https://twitter.com/bugatsinho</twitter>
-    <repo>https://bugatsinho.github.io/repo/</repo>
-    <email>bugatsinho@protonmail.com</email>
-    <news>+ [B][COLOR lime]2.2.23[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
+    <license>GPL-3.0-only</license>
+    <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
+    <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
+    <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
+    <news>+ [B][COLOR lime]2.3.0[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+- RENAMED: this add-on is now [B]RLSBB+[/B] (plugin.video.rlsbbplus), a fork of Bugatsinho's plugin.video.releaseBB, carrying that add-on forward from 2.1.2. The Kodi entry, the icon label and the add-on id all say RLSBB+ now, so it installs and runs beside the old ReleaseBB instead of overwriting it. Licence: GPL-3.0-only, upstream's own licence; upstream and @MrEntertainRepo keep every credit
+- nothing you set up is lost: on first run the add-on copies settings, the skipped-source list, which hosts played (source memory) and the small databases across from plugin.video.releaseBB. Copying, not moving - the old add-on stays intact as the way back. The release and subtitle caches are left behind on purpose (they rebuild themselves)
+- removed the pre-rename keymap file (releasebb.xml) so only one add-on owns the 0 key; the new one is rlsbbplus.xml
+- FIXED the 0/STOP key never reaching the add-on while a video was on screen (it stopped nothing and looked like it rescanned): Kodi's own keymaps map &lt;zero&gt; to Number0 inside &lt;FullscreenVideo&gt;, and a window section beats &lt;global&gt;, so the old binding was never consulted. The binding is now repeated in every window Kodi shadows, and the add-on reloads keymaps itself, so no restart is needed
+
++ [B][COLOR lime]2.2.23[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
 - NEW: skip a source you do not want. Long-press any source in a release listing and choose "Skip this source" and it is remembered - AutoPlay will never offer it again. While AutoPlay is playing, press X to skip whatever is on screen and carry on with the next mirror (0 still stops the whole run). "Skipped sources" in the same menu lists everything you have skipped and lets you put any of it back
 - FIXED "it still went to the exact same file": AutoPlay always starts at the top of its list, so a file you had already refused came back as attempt #1 every time. Skipped links are now removed before the attempt list is numbered
 - FIXED the listing still hiding real mirrors: a comment box was kept only if resolveurl could play one of its links, so a box full of usersdrive/frdl/fileq/mdiaload links - hosts the box has no plugin for - was thrown away whole, taking every real link in it with it. 13 comment boxes and 24 links were being silently deleted. The test is now about the shape of the link, not about whether this box can resolve it

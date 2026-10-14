@@ -27,11 +27,11 @@ import six
 # from six.moves import urllib, urllib_parse
 from six.moves.urllib_parse import urlparse, parse_qsl, quote_plus, unquote_plus, urljoin
 
-addon_id = 'plugin.video.releaseBB'
+addon_id = 'plugin.video.rlsbbplus'
 plugin = xbmcaddon.Addon(id=addon_id)
 DB = os.path.join(control.DatabasePath, 'cache.db')
 net = Net()
-addon = Addon('plugin.video.releaseBB', sys.argv)
+addon = Addon('plugin.video.rlsbbplus', sys.argv)
 
 if six.PY2:
     import imp
@@ -85,6 +85,14 @@ img = addon.queries.get('img', None)
 text = addon.queries.get('text', None)
 plot = addon.queries.get('plot', None)
 
+# First run after the rename to RLSBB+: copy the old add-on's settings, skip
+# list and source memory in BEFORE anything reads a setting (see
+# control.migrate_legacy_profile).
+try:
+    control.migrate_legacy_profile()
+except BaseException:
+    pass
+
 # Keep the on-box keymap current, and make it live. Kodi reads keymaps once,
 # at startup, so a mapping the service wrote earlier (or an older build wrote)
 # would otherwise sit on disk unused until the next restart - which is how the
@@ -109,9 +117,9 @@ BASE_URL = 'http://%s' % base.lower()
 
 tested_links = []
 allfun = [
-    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
-    (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)
+    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
+    (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
+    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)
 ]
 
 
@@ -147,7 +155,7 @@ def MainMenu():  # homescreen
                         allfun, img=IconPath + 'set_view.png', fanart=FANART)
 
     # addon.add_directory({'mode': 'help'}, {'title': control.lang(32006).encode('utf-8')},
-    #                     [(control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)')],
+    #                     [(control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)')],
     #                     img=IconPath + 'github.png', fanart=FANART, is_folder=False)
     addon.add_directory({'mode': 'forceupdate'},
                         {'title': '[COLOR gold][B]Version: [COLOR lime]%s[/COLOR][/B]' % version},
@@ -162,8 +170,8 @@ def downloads_root():
     movie_downloads = control.setting('movie.download.path')
     tv_downloads = control.setting('tv.download.path')
     cm = [(control.lang(32007).encode('utf-8'),
-           'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)'),
-          (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)')]
+           'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)'),
+          (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)')]
     if len(control.listDir(movie_downloads)[0]) > 0:
         item = control.item(label='Movies')
         item.addContextMenuItems(cm)
@@ -386,15 +394,15 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
 #                 host = '[B][COLORcyan]{0}[/COLOR][/B]'.format(host.encode('utf-8'))
 #                 title = '{0}-[B][COLORgold]{1}[/COLOR][/B]'.format(host, title.encode('utf-8'))
 #                 cm = [
-#                     (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+#                     (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
 #                     (control.lang(32008).encode('utf-8'),
-#                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-#                     (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+#                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
+#                     (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)]
 #                 downloads = True if control.setting('downloads') == 'true' and not (control.setting(
 #                     'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
 #                 if downloads:
 #                     cm.append((control.lang(32013).encode('utf-8'),
-#                                'RunPlugin(plugin://plugin.video.releaseBB/?mode=download&title=%s&img=%s&url=%s)' %
+#                                'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=download&title=%s&img=%s&url=%s)' %
 #                                (title.split('-')[1], img, frame))
 #                               )
 #                 addon.add_directory(
@@ -404,11 +412,11 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
 #         #     addon.add_directory({'mode': 'GetLinksPack', 'section': section, 'url': frames, 'img': img, 'plot': plot},
 #         #                         {'title': title, 'plot': plot},
 #         #                         [(control.lang(32007).encode('utf-8'),
-#         #                           'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+#         #                           'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
 #         #                          (control.lang(32008).encode('utf-8'),
-#         #                           'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+#         #                           'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
 #         #                          (control.lang(32009).encode('utf-8'),
-#         #                           'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+#         #                           'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
 #         #                         img=img, fanart=FANART)
 #
 #     # except BaseException:
@@ -456,14 +464,14 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
 #             host = GetDomain(frame)
 #             host = '[B][COLORcyan]{0}[/COLOR][/B]'.format(host.encode('utf-8'))
 #             title = '{0}-[B][COLORgold]{1}[/COLOR][/B]'.format(host, title.encode('utf-8'))
-#             cm = [(control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
-#                   (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-#                   (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+#             cm = [(control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
+#                   (control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
+#                   (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)]
 #             downloads = True if control.setting('downloads') == 'true' and not (control.setting(
 #                 'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
 #             if downloads:
 #                 cm.append((control.lang(32013).encode('utf-8'),
-#                            'RunPlugin(plugin://plugin.video.releaseBB/?mode=download&title=%s&img=%s&url=%s)' %
+#                            'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=download&title=%s&img=%s&url=%s)' %
 #                            (title.split('-')[1], img, frame))
 #                           )
 #             addon.add_directory(
@@ -530,7 +538,7 @@ def _sources_belong_to(url, sources):
                 hits += 1
         matched = hits >= max(1, len(sources) // 2)
         if not matched:
-            addon.log('ReleaseBB: fetched page does not look like %s (%d/%d links match)'
+            addon.log('RLSBB+: fetched page does not look like %s (%d/%d links match)'
                       % (url, hits, len(sources)))
         return matched
     except BaseException:
@@ -573,7 +581,7 @@ def read_release_cache(url):
         # stored an RSS excerpt instead of the article page. Keeping it would
         # keep serving a release with a fraction of its links.
         if _is_thin_excerpt(html):
-            addon.log('ReleaseBB: cached page for %s is only %d bytes (an old '
+            addon.log('RLSBB+: cached page for %s is only %d bytes (an old '
                       'RSS excerpt) - dropping it and refetching' % (url, len(html)))
             try:
                 os.remove(path)
@@ -581,13 +589,13 @@ def read_release_cache(url):
                 pass
             return None
         if not collect_sources(html):
-            addon.log('ReleaseBB: cached page for %s has no sources - dropping it' % url)
+            addon.log('RLSBB+: cached page for %s has no sources - dropping it' % url)
             try:
                 os.remove(path)
             except OSError:
                 pass
             return None
-        addon.log('ReleaseBB: cache hit for %s (%s, %d bytes)'
+        addon.log('RLSBB+: cache hit for %s (%s, %d bytes)'
                   % (url, os.path.basename(path), len(html)))
         return html
     except BaseException:
@@ -610,16 +618,16 @@ def write_release_cache(url, html):
         # page is ~171 KB, and caching it replaced the full page with a handful
         # of links - which is exactly how listings ended up showing 8-12 links.
         if _is_thin_excerpt(html):
-            addon.log('ReleaseBB: not caching %s - response is only %d bytes, '
+            addon.log('RLSBB+: not caching %s - response is only %d bytes, '
                       'too small to be the article page'
                       % (url, len(str(html))))
             return
         sources = collect_sources(html)
         if not sources:
-            addon.log('ReleaseBB: not caching %s - page has no sources' % url)
+            addon.log('RLSBB+: not caching %s - page has no sources' % url)
             return
         if not _sources_belong_to(url, sources):
-            addon.log('ReleaseBB: not caching %s - page looks like a different release' % url)
+            addon.log('RLSBB+: not caching %s - page looks like a different release' % url)
             return
         if not os.path.isdir(RELEASE_CACHE_DIR):
             os.makedirs(RELEASE_CACHE_DIR)
@@ -688,11 +696,11 @@ def links_from_feed(url, section=None):
             if body and body.group(1):
                 excerpt = '<div class="postContent">%s</div>' % body.group(1)
                 if _is_thin_excerpt(excerpt):
-                    addon.log('ReleaseBB: RSS excerpt for %s is too thin to use '
+                    addon.log('RLSBB+: RSS excerpt for %s is too thin to use '
                               '(%d bytes, %d sources) - need the article page'
                               % (slug, len(excerpt), len(collect_sources(excerpt))))
                     return None
-                addon.log('ReleaseBB: post found in RSS feed (%s)' % feed)
+                addon.log('RLSBB+: post found in RSS feed (%s)' % feed)
                 return excerpt
     return None
 
@@ -894,7 +902,7 @@ def GetLinks(section, url, img, plot):  # Get Links
         if not html:
             # neither the feed nor the article page returned anything: say so
             # instead of silently showing an empty list
-            addon.log('ReleaseBB: no content for %s (article host down, post not in feed)' % url)
+            addon.log('RLSBB+: no content for %s (article host down, post not in feed)' % url)
             control.infoDialog('[COLOR red]Release not reachable right now - try again shortly[/COLOR]',
                                NAME, ICON, 5000)
         metadata = GetMediaInfo(html)
@@ -913,7 +921,7 @@ def GetLinks(section, url, img, plot):  # Get Links
         # differently, which is how the listing and the auto-play list drifted
         # apart and why one of them could show far fewer sources than the other.
         sources = collect_sources(html) if html else []
-        addon.log('ReleaseBB: GetLinks listing %d sources' % len(sources))
+        addon.log('RLSBB+: GetLinks listing %d sources' % len(sources))
         links = []
         for url, host in sources:
             addon.log('******* %s : %s' % (host, url))
@@ -945,11 +953,11 @@ def GetLinks(section, url, img, plot):  # Get Links
                      'plot': plot},
                     {'title': title, 'plot': plot},
                     [(control.lang(32007).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                      (control.lang(32008).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
                      (control.lang(32009).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)]
                     + _source_cm(url),
                     img=img, fanart=FANART, is_folder=False)
             else:
@@ -965,17 +973,17 @@ def GetLinks(section, url, img, plot):  # Get Links
             for item in tested_links:
                 link, title, name = item[0], item[1], item[2]
                 cm = [
-                    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                     (control.lang(32008).encode('utf-8'),
-                     'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-                    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                     'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
+                    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)]
                 cm = cm + _source_cm(link)
                 downloads = True if control.setting('downloads') == 'true' and not (control.setting(
                     'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
                 if downloads:
                     # frame = resolveurl.resolve(link)
                     cm.append((control.lang(32013).encode('utf-8'),
-                               'RunPlugin(plugin://plugin.video.releaseBB/?mode=download&title=%s&img=%s&url=%s)' %
+                               'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=download&title=%s&img=%s&url=%s)' %
                                (name, img, link))
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
@@ -990,16 +998,16 @@ def GetLinks(section, url, img, plot):  # Get Links
                 host, title, link, name = item[0], item[1], item[2], item[3]
                 title = '%s - %s' % (host, title)
                 cm = [
-                    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                    (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                     (control.lang(32008).encode('utf-8'),
-                     'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
-                    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)]
+                     'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
+                    (control.lang(32009).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)]
                 cm = cm + _source_cm(link)
                 downloads = True if control.setting('downloads') == 'true' and not (control.setting(
                     'movie.download.path') == '' or control.setting('tv.download.path') == '') else False
                 if downloads:
                     cm.append((control.lang(32013).encode('utf-8'),
-                               'RunPlugin(plugin://plugin.video.releaseBB/?mode=download&title=%s&img=%s&url=%s)' %
+                               'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=download&title=%s&img=%s&url=%s)' %
                                (name, img, link))
                               )
                 metadata_json = json.dumps(metadata) if metadata else None
@@ -1031,13 +1039,13 @@ def cloudflare_mode(url, timeout='60', attempts=2):
         result = client.request(url, headers=headers, timeout=timeout)
         if result:
             break
-        addon.log('ReleaseBB: attempt %d/%d no response from %s' % (attempt, attempts, url))
+        addon.log('RLSBB+: attempt %d/%d no response from %s' % (attempt, attempts, url))
         if attempt < attempts:
             # transient network/site failure: brief pause, then retry
             time.sleep(2 * attempt)
     if not result:
         # still unreachable: degrade gracefully instead of crashing the listing
-        addon.log('ReleaseBB: site unreachable (no response from %s)' % url)
+        addon.log('RLSBB+: site unreachable (no response from %s)' % url)
         return ''
     result = six.ensure_text(result, encoding='utf-8', errors='ignore')
     # from cloudscraper2 import CloudScraper
@@ -1208,7 +1216,7 @@ def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
 def _trailer_cm(name, kind=None, year=None, url=None):
     # context-menu item that replaces "Play next" position (addon items render on top)
     return ('[COLOR lime]Trailer[/COLOR]',
-            'RunPlugin(plugin://plugin.video.releaseBB/?mode=play_trailer&t_title=%s&t_year=%s&t_kind=%s&t_url=%s)'
+            'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=play_trailer&t_title=%s&t_year=%s&t_kind=%s&t_url=%s)'
             % (quote_plus(str(name)), quote_plus(str(year or '')), quote_plus(str(kind or '')),
                quote_plus(str(url or ''))))
 
@@ -1719,7 +1727,7 @@ def _release_containers(html):
     if good_body or good_extra:
         return good_body + good_extra
     # 3. nothing recognisable: the whole page
-    addon.log('ReleaseBB: no release container matched, scanning the whole page')
+    addon.log('RLSBB+: no release container matched, scanning the whole page')
     return [html]
 
 
@@ -1799,7 +1807,7 @@ def collect_sources(html):
             seen.add(link)
             seen.add(key)
             sources.append((link, host, rank))
-    addon.log('ReleaseBB: link filter %s -> %d sources' % (stats, len(sources)))
+    addon.log('RLSBB+: link filter %s -> %d sources' % (stats, len(sources)))
     # Order matters as much as the count: the links the site posts itself
     # (rank 0, the post body) are tried before the mirrors the bot reposts in
     # the comments, then 1080p/720p before lower qualities. The cap is
@@ -1808,7 +1816,7 @@ def collect_sources(html):
     # that plays, so a long list costs it nothing.
     sources = sorted(sources, key=lambda s: (_quality_tier(s[0]), s[2]))
     if len(sources) > SOURCE_LIMIT:
-        addon.log('ReleaseBB: %d mirrors found, listing the first %d'
+        addon.log('RLSBB+: %d mirrors found, listing the first %d'
                   % (len(sources), SOURCE_LIMIT))
     return [(link, host) for link, host, _rank in sources[:SOURCE_LIMIT]]
 
@@ -2026,7 +2034,7 @@ def save_skipped_sources(data):
             fh.write(json.dumps(data))
         os.rename(tmp, SKIPPED_SOURCES_FILE)
     except BaseException as e:
-        addon.log('ReleaseBB: skip list save failed: %s' % e)
+        addon.log('RLSBB+: skip list save failed: %s' % e)
 
 
 def is_source_skipped(url):
@@ -2047,7 +2055,7 @@ def skip_source(url):
     data = load_skipped_sources()
     data[key] = time.time() + SKIP_TTL
     save_skipped_sources(data)
-    addon.log('ReleaseBB: source skipped: %s' % key)
+    addon.log('RLSBB+: source skipped: %s' % key)
     return True
 
 
@@ -2057,7 +2065,7 @@ def unskip_source(url):
     if key in data:
         del data[key]
         save_skipped_sources(data)
-        addon.log('ReleaseBB: source un-skipped: %s' % key)
+        addon.log('RLSBB+: source un-skipped: %s' % key)
         return True
     return False
 
@@ -2076,7 +2084,7 @@ def clear_skipped_sources():
     try:
         if os.path.isfile(SKIPPED_SOURCES_FILE):
             os.remove(SKIPPED_SOURCES_FILE)
-        addon.log('ReleaseBB: skip list cleared')
+        addon.log('RLSBB+: skip list cleared')
     except BaseException:
         pass
 
@@ -2092,7 +2100,7 @@ def _write_autoplay_skip(url):
         with codecs.open(AUTOPLAY_SKIP_FILE, 'w', 'utf-8') as f:
             f.write(_norm_source_url(url))
     except Exception as e:
-        addon.log('ReleaseBB: skip flag write failed: %s' % e)
+        addon.log('RLSBB+: skip flag write failed: %s' % e)
 
 
 def _autoplay_skip_check(link):
@@ -2779,7 +2787,7 @@ def AutoPlay(url, img=None, plot=''):
                 addon.log('AUTOPLAY: busy dialog present, running without progress dialog')
                 return False
             progress = xbmcgui.DialogProgressBG()
-            progress.create('ReleaseBB AutoPlay', message)
+            progress.create('RLSBB+ AutoPlay', message)
             return True
         except BaseException as e:
             addon.log('AUTOPLAY: progress dialog unavailable: %s' % e)
@@ -3297,13 +3305,13 @@ def search_menu():
         addon.add_directory({'mode': 'search_bb', 'url': search},
                             {'title': title},
                             [(control.lang(32007).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                              'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                              (control.lang(32015).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=del_search_item&query=%s)' % search,),
+                              'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=del_search_item&query=%s)' % search,),
                              (control.lang(32008).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                              'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
                              (control.lang(32009).encode('utf-8'),
-                              'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                              'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
                             img=IconPath + 'search.png', fanart=FANART)
         lst += [(search)]
     dbcur.close()

@@ -271,7 +271,7 @@ def platform():
 def open_git(url=None):
     try:
         if not url:
-            git_url = 'https://github.com/bugatsinho/bugatsinho.github.io/tree/master/plugin.video.releaseBB'
+            git_url = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus'
         else:
             git_url = url
         if platform() == 'android':  # Android
@@ -309,11 +309,29 @@ def open_git(url=None):
 #    a Kodi restart *unless* Kodi is asked to re-read them, which is what the
 #    ReloadKeymaps builtin does - see ensure_keymap().
 
-KEYMAP_FILE = 'releasebb.xml'
+KEYMAP_FILE = 'rlsbbplus.xml'
+# The 0-key file written by the pre-rename add-on (plugin.video.releaseBB).
+# Kodi loads every userdata/keymaps/*.xml regardless of which add-on wrote it,
+# so it has to be removed: two <zero> mappings in one window means Kodi honours
+# whichever file it happened to read last.
+LEGACY_KEYMAP_FILE = 'releasebb.xml'
 # Where the mapping Kodi was last told to load is recorded, so "is the live
 # keymap the one on disk?" can be answered without ever reloading needlessly.
 KEYMAP_STATE_FILE = 'keymap_loaded'
-KEYMAP_ADDON_ID = 'plugin.video.releaseBB'
+KEYMAP_ADDON_ID = 'plugin.video.rlsbbplus'
+
+# ---------------------------------------------------------------------------
+# Carry-over from the pre-rename add-on.
+#
+# A renamed add-on id gets a brand-new profile, and silently losing the skip
+# list, the source memory and every setting on the way over is a rude
+# surprise. This copies the small state files once; the two caches are left
+# behind on purpose (rebuilt on demand, ~15 MB).
+LEGACY_ADDON_ID = 'plugin.video.releaseBB'
+MIGRATE_FILES = ('settings.xml', 'skipped_sources.json', 'source_memory.json',
+                 'cache.db', 'search.db', 'views.db')
+MIGRATE_DIRS = ('autoplay_done',)
+MIGRATE_MARKER = 'carried_over_from_releasebb'
 KEYMAP_CANCEL = 'RunPlugin(plugin://%s/?mode=autoplay_cancel)' % KEYMAP_ADDON_ID
 KEYMAP_SKIP = 'RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)' % KEYMAP_ADDON_ID
 
@@ -379,7 +397,7 @@ KEYMAP = u"""<keymap>
 
 def keymap_log(msg):
     try:
-        xbmc.log('ReleaseBB [keymap]: %s' % msg, xbmc.LOGINFO)
+        xbmc.log('RLSBB+ [keymap]: %s' % msg, xbmc.LOGINFO)
     except Exception:
         pass
 
@@ -467,6 +485,21 @@ def _save_keymap_state(content):
         keymap_log('could not record the loaded keymap: %s' % e)
 
 
+def _drop_legacy_keymap():
+    """Delete the pre-rename keymap file so only one add-on owns the 0 key."""
+    try:
+        folder = os.path.dirname(keymap_path())
+        legacy = os.path.join(folder, LEGACY_KEYMAP_FILE)
+        if not xbmcvfs.exists(legacy):
+            return False
+        xbmcvfs.delete(legacy)
+        keymap_log('removed the pre-rename keymap %s' % LEGACY_KEYMAP_FILE)
+        return True
+    except Exception as e:
+        keymap_log('could not remove %s: %s' % (LEGACY_KEYMAP_FILE, e))
+        return False
+
+
 def ensure_keymap():
     """Install/refresh the keymap and make it live. True when it was written.
 
@@ -484,6 +517,7 @@ def ensure_keymap():
         call and reloads only when the answer really is no. If we just wrote
         the file, the live mapping is stale by definition.
     """
+    _drop_legacy_keymap()
     on_disk = keymap_read()
     written = on_disk != KEYMAP
     if written:
@@ -495,3 +529,62 @@ def ensure_keymap():
     if reload_keymaps():
         _save_keymap_state(KEYMAP)
     return written
+
+
+def _legacy_profile_path():
+    return os.path.join(translatePath('special://profile/addon_data/'),
+                        LEGACY_ADDON_ID)
+
+
+def migrate_legacy_profile():
+    """Copy the pre-rename add-on's state in, once. True when it copied.
+
+    Called first thing by the service and by default.py, so it happens before
+    anything reads a setting. Kodi writes the new profile dir itself; the
+    marker file means this never runs twice, and a missing legacy profile
+    (a clean box) is simply nothing to do. Copying is deliberate, not moving:
+    the old add-on stays intact as the rollback.
+    """
+    try:
+        marker = os.path.join(dataPath, MIGRATE_MARKER)
+        if xbmcvfs.exists(marker):
+            return False
+        legacy = _legacy_profile_path()
+        if not xbmcvfs.exists(legacy):
+            return False
+        if not xbmcvfs.exists(dataPath):
+            xbmcvfs.mkdirs(dataPath)
+        copied = []
+        for name in MIGRATE_FILES:
+            src = os.path.join(legacy, name)
+            dst = os.path.join(dataPath, name)
+            if xbmcvfs.exists(src) and not xbmcvfs.exists(dst):
+                if xbmcvfs.copy(src, dst):
+                    copied.append(name)
+        for name in MIGRATE_DIRS:
+            src_dir = os.path.join(legacy, name)
+            if not xbmcvfs.exists(src_dir):
+                continue
+            dst_dir = os.path.join(dataPath, name)
+            if not xbmcvfs.exists(dst_dir):
+                xbmcvfs.mkdirs(dst_dir)
+            try:
+                entries = xbmcvfs.listdir(src_dir)[1]
+            except Exception:
+                entries = []
+            for entry in entries:
+                src = os.path.join(src_dir, entry)
+                dst = os.path.join(dst_dir, entry)
+                if not xbmcvfs.exists(dst) and xbmcvfs.copy(src, dst):
+                    copied.append('%s/%s' % (name, entry))
+        keymap_log('carried over %d item(s) from %s: %s'
+                   % (len(copied), LEGACY_ADDON_ID, ', '.join(copied) or 'none'))
+        handle = xbmcvfs.File(marker, 'w')
+        try:
+            handle.write(LEGACY_ADDON_ID)
+        finally:
+            handle.close()
+        return bool(copied)
+    except Exception as e:
+        keymap_log('profile carry-over failed: %s' % e)
+        return False

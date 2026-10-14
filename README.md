@@ -1,6 +1,27 @@
-# plugin.video.releaseBB
+# RLSBB+ (plugin.video.rlsbbplus)
 
-Personal, **private** working copy of the ReleaseBB video addon for Kodi.
+A **private fork** of the ReleaseBB video add-on for Kodi: the legacy
+`plugin.video.releaseBB` line, carried forward.
+
+## Fork notice
+
+- Upstream is [Bugatsinho's plugin.video.releaseBB]
+  (https://github.com/bugatsinho/bugatsinho.github.io/tree/master/plugin.video.releaseBB),
+  which is itself built on the work of **@MrEntertainRepo** (upstream's own
+  credit). This fork started from upstream **2.1.2**.
+- **All original authorship and credit stay with them.** The fork exists only
+  because the legacy add-on stopped moving: upstream's last commit in that
+  directory is **2.1.4, 28 December 2025**, and the site plus Kodi both changed
+  underneath it. The same author later shipped a rewrite, `plugin.video.rlsbb`
+  ("RLSBB Reborn"), which is a separate add-on — not a continuation of this one.
+- **Not affiliated with, endorsed by, or supported by Bugatsinho or Team Kodi.**
+  Do not ask upstream for help with this fork.
+- **Licence: GPL-3.0-only** — `LICENSE` is upstream's licence file, copied
+  verbatim (sha256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`).
+  Changes made by this fork are listed in `changelog.txt`, newest first.
+- Not in Kodi's official add-on repository, and it cannot be: Kodi's
+  banned-add-ons list covers this add-on line (`kodi.wiki/view/Official:Forum_rules/Banned_add-ons`).
+
 This repo is the source of truth; the box (Test-Box, Kodi 21.2 Omega) is kept
 in sync from it manually — there is **no public auto-update repository** (the
 old `repository.releasebb` GitHub Pages catalog was taken down on purpose and
@@ -8,7 +29,10 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.2.28** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.0** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+2.3.0 is the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
+first run copies the old add-on's settings, skip list and source memory across
+(see "Installing / updating on the box").
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.
@@ -45,33 +69,52 @@ Key changes vs upstream 2.1.2 (see `changelog.txt` for the per-release detail):
 - Subtitle cache housekeeping: SRTs older than 7 days are removed at service
   start and every 6 hours
 - 48-hour on-disk release cache in
-  `userdata/addon_data/plugin.video.releaseBB/release-cache/` — cached
+  `userdata/addon_data/plugin.video.rlsbbplus/release-cache/` — cached
   releases open in ~5 s
+- The **0/STOP key** really stops AutoPlay and the stream it is playing. Kodi's
+  own keymaps map `<zero>` to `Number0` inside `<FullscreenVideo>` and a window
+  section beats `<global>`, so the add-on now repeats its binding in every
+  window Kodi shadows, and reloads keymaps itself (`ReloadKeymaps`) so a fixed
+  mapping no longer waits for a Kodi restart
 - `cloudflare_mode()` retry wrapper with longer timeouts — fixes listings
   dying when `post.rlsbb.in` returns 502 or responds slowly
 - resolveurl import deferred until a link is actually resolved
 
 ## Installing / updating on the box
 
-No repo addons are used. Install a zip manually:
+No repo addons are used. Install a zip:
 
 ```bash
-# package from the repo root. The version comes from addon.xml, never from a
-# typed-in number. Note the `<addon` anchor: a bare search for version= matches
-# the <?xml version="1.0"?> declaration and yields 1.0.
-VERSION=$(sed -n 's/.*<addon[^>]*version="\([^"]*\)".*/\1/p' addon.xml)
-zip -r plugin.video.releaseBB-$VERSION.zip plugin.video.releaseBB \
-    -x "*/__pycache__/*" "*.pyc" "plugin.video.releaseBB/tools/*"
+# run from kodi-debug/ (the add-on directory lives inside it - Kodi's "install
+# from zip" needs exactly one top-level directory named after the add-on id).
+# The version comes from addon.xml, never from a typed-in number. Note the
+# `<addon` anchor: a bare search for version= matches the <?xml version="1.0"?>
+# declaration and yields 1.0.
+VERSION=$(sed -n 's/.*<addon[^>]*version="\([^"]*\)".*/\1/p' plugin.video.rlsbbplus/addon.xml)
+zip -r plugin.video.rlsbbplus-$VERSION.zip plugin.video.rlsbbplus \
+    -x "*/__pycache__/*" "*.pyc" "plugin.video.rlsbbplus/tools/*"
 
-adb push plugin.video.releaseBB-$VERSION.zip /data/local/tmp/
-adb shell "mv /data/local/tmp/plugin.video.releaseBB-$VERSION.zip \
+adb push plugin.video.rlsbbplus-$VERSION.zip /data/local/tmp/
+adb shell "mv /data/local/tmp/plugin.video.rlsbbplus-$VERSION.zip \
     /sdcard/Android/data/org.xbmc.kodi/files/.kodi/"
-# then in Kodi: Add-ons > Install from zip file
+# then in Kodi: Add-ons > Install from zip file (then restart Kodi once)
 ```
 
-Or push files directly (needs `adb root`, then `chown -R 10108:1078` and
-`chmod` on the addon dir, then `adb unroot` — and re-establish
-`adb forward tcp:8080 tcp:8080` afterwards).
+`python3 tools/deploy_box.py --show-adb` does the packaging half of that for
+you (both this add-on and `script.rbbtrigger`) and prints the adb lines.
+
+**The rename needs a zip install, not a file copy.** A *renamed* add-on is a new
+add-on directory, and the box's add-on directories are app-owned `drwxr-s---`,
+so `adb push` cannot create it. For an *existing* install, pushing files
+individually does work, with two rules learned the hard way: truncate first
+(`adb shell ": > <file>"`), because the box's FUSE path does not truncate on
+overwrite and a shorter file keeps a stale tail, and then verify with `md5sum`
+on both sides.
+
+First run after the rename: the add-on copies `settings.xml`, the skip list and
+`source_memory.json` from `addon_data/plugin.video.releaseBB/` into its own
+profile once (the release and subtitle caches are rebuilt, not copied). Restart
+Kodi after installing so the service starts with the new id.
 
 ## Keeping the version honest
 

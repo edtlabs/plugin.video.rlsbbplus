@@ -1,6 +1,6 @@
 # Kodi Media Center language file
-# Addon Name: ReleaseBB
-# Addon id: plugin.video.releaseBB
+# Addon Name: RLSBB+
+# Addon id: plugin.video.rlsbbplus
 # Addon Provider: Bugatsinho
 
 #This is a comment

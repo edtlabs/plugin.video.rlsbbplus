@@ -11,7 +11,7 @@
     </category>
     <category label="RESOLVER">
         <setting type="lsep" label="ResolveUrl-Settings" />
-        <setting id="open_smu_settings" type="action" label="ResolveUrl Settings" enable="true" option="close" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=ResolverSettings)" />
+        <setting id="open_smu_settings" type="action" label="ResolveUrl Settings" enable="true" option="close" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ResolverSettings)" />
         <setting type="sep" />
         <setting type="lsep" label="PREMIUM SERVICES AUTHORIZATION" />
         <setting id="real-debrid" type="action" label="Real-Debrid Auth" enable="true" option="close" action="RunPlugin(plugin://script.module.resolveurl/?mode=auth_rd)" />
@@ -34,18 +34,18 @@
     </category>
     <category label="VIEW-MODE">
         <setting type="lsep" label="Select View-Types" />
-        <setting id="selectview" type="action" label="Select View-Type" enable="true" option="close" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)" />
-        <setting id="resetviews" type="action" label="Reset View-Types" enable="true" option="close" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=del_views)" />
+        <setting id="selectview" type="action" label="Select View-Type" enable="true" option="close" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)" />
+        <setting id="resetviews" type="action" label="Reset View-Types" enable="true" option="close" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=del_views)" />
         <setting type="sep" />
-        <setting type="lsep" label="ReleaseBB View-Types" />
+        <setting type="lsep" label="RLSBB+ View-Types" />
         <setting id="menu-view" label="Menu View-Type" type="text" default=""/>
         <setting id="movie-view" label="Movies &amp; Tv shows View-Type" type="text" default=""/>
         <setting id="links-view" label="Links View-Type" type="text" default=""/>
     </category>
     <category label="TOOLS">
-        <setting id="clearcache" type="action" label="Clear Cache" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)" />
-        <setting id="resetviews" type="action" label="Reset View-Types" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=del_views)" />
-        <setting id="forceupdate" type="action" label="Force Update" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=forceupdate)" />
+        <setting id="clearcache" type="action" label="Clear Cache" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)" />
+        <setting id="resetviews" type="action" label="Reset View-Types" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=del_views)" />
+        <setting id="forceupdate" type="action" label="Force Update" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=forceupdate)" />
         <setting id="trailer_player" type="labelenum" label="Trailer player" values="SmartTube,YouTube addon" default="SmartTube"/>
     </category>
     <category label="SUBTITLES / AUTOPLAY">
@@ -53,12 +53,12 @@
         <setting id="subtitle.auto" type="bool" label="Auto-load best subtitle when playback starts" default="true" />
         <setting id="subtitle.site" type="bool" label="Prefer the release's own site subtitle (sub.rar from listing)" default="true" />
         <setting id="subtitle.language" type="labelenum" label="OpenSubtitles language (ISO 639-2 code)" values="eng|hun|ger|fre|spa|ita|pol|rus|dut|por|swe|nor|dan|fin" default="eng" />
-        <setting id="subtitle.sitesubs" type="action" label="Load site subtitle for playing video now" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=sitesubs)" />
+        <setting id="subtitle.sitesubs" type="action" label="Load site subtitle for playing video now" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=sitesubs)" />
         <setting type="lsep" label="Playback end / resume" />
         <setting id="replay.guard" type="bool" label="Stop instead of replaying when a video ends" default="true" />
         <setting id="resume.prompt" type="bool" label="Ask Yes/No to resume when a video stops early" default="true" />
         <setting type="lsep" label="AutoPlay" />
         <setting id="autoplay.memory" type="bool" label="Remember which source worked last time and try it first" default="true" />
-        <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.releaseBB/?mode=autoplay_cancel)" />
+        <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=autoplay_cancel)" />
     </category>
 </settings>

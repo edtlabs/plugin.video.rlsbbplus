@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Site subtitle support: the ReleaseBB listing header links a "Subtitles"
+# Site subtitle support: the RLSBB+ listing header links a "Subtitles"
 # NFO page which contains sub.rar mirrors (nitroflare/rapidgator/uploady).
 # The rar (password "sub") holds SRTs for the release's variants.
 #

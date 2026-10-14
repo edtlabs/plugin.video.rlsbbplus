@@ -31,7 +31,7 @@ import six
 # from six.moves import urllib
 from six.moves.urllib_parse import urlparse, urljoin, quote_plus, unquote, unquote_plus
 
-addon = Addon('plugin.video.releaseBB', sys.argv)
+addon = Addon('plugin.video.rlsbbplus', sys.argv)
 Lang = control.lang
 ADDON = control.addon()
 FANART = ADDON.getAddonInfo('fanart')
@@ -119,11 +119,11 @@ def Search_bb(url):
                         {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                         {'title': name, 'plot': desc},
                         [(control.lang(32007).encode('utf-8'),
-                          'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                          'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                          (control.lang(32008).encode('utf-8'),
-                          'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                          'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
                          (control.lang(32009).encode('utf-8'),
-                          'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                          'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
                         img=img, fanart=fan)
 
                 # if 'olderEntries' in ref_html:
@@ -178,11 +178,11 @@ def Search_bb(url):
                 {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                 {'title': name, 'plot': desc},
                 [(control.lang(32007).encode('utf-8'),
-                  'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                  'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                  (control.lang(32008).encode('utf-8'),
-                  'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                  'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
                  (control.lang(32009).encode('utf-8'),
-                  'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                  'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
                 img=img, fanart=fan)
 
         # if 'olderEntries' in ref_html:
@@ -237,11 +237,11 @@ def Search_bb(url):
                     {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                     {'title': name, 'plot': desc},
                     [(control.lang(32007).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=settings)',),
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
                      (control.lang(32008).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=ClearCache)',),
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)',),
                      (control.lang(32009).encode('utf-8'),
-                      'RunPlugin(plugin://plugin.video.releaseBB/?mode=setviews)',)],
+                      'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
                     img=img, fanart=fan)
 
             pindex = int(re.search('pindex=(\d+)&', s_url).groups()[0]) + 1
