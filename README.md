@@ -29,10 +29,14 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.0** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
-2.3.0 is the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
+**2.3.1** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
-(see "Installing / updating on the box").
+(see "Installing / updating on the box"). 2.3.1 fixes that carry-over, which
+never ran on the real box because Kodi's `xbmcvfs.exists()` answers `False` for
+a directory passed without a trailing slash — the same quirk had silently
+disabled the subtitle-cache sweep. Every directory test now goes through
+`control.vfs_isdir()` / `service._isdir()`.
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.

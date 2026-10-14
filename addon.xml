@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.0" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.1" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,11 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.0[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.1[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+- FIXED the carry-over from the old ReleaseBB add-on never happening. Kodi's xbmcvfs.exists() answers False for a directory given without a trailing slash, so the old add-on's profile "did not exist" while every file inside it did - you would have been left with default settings. Directory checks now go through one helper; found on the box, not in a test
+- FIXED the same quirk silently disabling the subtitle cache sweep: the "delete site SRTs older than 7 days" housekeeping returned on its first line every time, so the folder grew without bound
+
++ [B][COLOR lime]2.3.0[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
 - RENAMED: this add-on is now [B]RLSBB+[/B] (plugin.video.rlsbbplus), a fork of Bugatsinho's plugin.video.releaseBB, carrying that add-on forward from 2.1.2. The Kodi entry, the icon label and the add-on id all say RLSBB+ now, so it installs and runs beside the old ReleaseBB instead of overwriting it. Licence: GPL-3.0-only, upstream's own licence; upstream and @MrEntertainRepo keep every credit
 - nothing you set up is lost: on first run the add-on copies settings, the skipped-source list, which hosts played (source memory) and the small databases across from plugin.video.releaseBB. Copying, not moving - the old add-on stays intact as the way back. The release and subtitle caches are left behind on purpose (they rebuild themselves)
 - removed the pre-rename keymap file (releasebb.xml) so only one add-on owns the 0 key; the new one is rlsbbplus.xml

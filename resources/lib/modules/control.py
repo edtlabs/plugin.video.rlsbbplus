@@ -422,10 +422,35 @@ def keymap_read():
         return None
 
 
+def vfs_isdir(path):
+    """True when a directory exists - the trailing slash is the whole point.
+
+    Kodi's `xbmcvfs.exists()` answers **False** for a directory handed to it
+    without a trailing slash, even for one that is plainly there; it treats
+    only files as existing. That is not theoretical: it silently disabled the
+    profile carry-over on the real box - the old add-on's directory "did not
+    exist" while every file inside it did - and it did the same to the
+    subtitle-cache sweep. Every directory test goes through here, and
+    `os.path.isdir` is the fallback because it works on the translated local
+    path whether or not Kodi is in the mood.
+    """
+    if not path:
+        return False
+    try:
+        if xbmcvfs.exists(str(path).rstrip('/') + '/'):
+            return True
+    except Exception:
+        pass
+    try:
+        return os.path.isdir(path)
+    except Exception:
+        return False
+
+
 def write_keymap(content=None):
     content = KEYMAP if content is None else content
     folder = os.path.dirname(keymap_path())
-    if not xbmcvfs.exists(folder):
+    if not vfs_isdir(folder):
         xbmcvfs.mkdirs(folder)
     handle = xbmcvfs.File(keymap_path(), 'w')
     try:
@@ -550,9 +575,9 @@ def migrate_legacy_profile():
         if xbmcvfs.exists(marker):
             return False
         legacy = _legacy_profile_path()
-        if not xbmcvfs.exists(legacy):
+        if not vfs_isdir(legacy):
             return False
-        if not xbmcvfs.exists(dataPath):
+        if not vfs_isdir(dataPath):
             xbmcvfs.mkdirs(dataPath)
         copied = []
         for name in MIGRATE_FILES:
@@ -563,13 +588,13 @@ def migrate_legacy_profile():
                     copied.append(name)
         for name in MIGRATE_DIRS:
             src_dir = os.path.join(legacy, name)
-            if not xbmcvfs.exists(src_dir):
+            if not vfs_isdir(src_dir):
                 continue
             dst_dir = os.path.join(dataPath, name)
-            if not xbmcvfs.exists(dst_dir):
+            if not vfs_isdir(dst_dir):
                 xbmcvfs.mkdirs(dst_dir)
             try:
-                entries = xbmcvfs.listdir(src_dir)[1]
+                entries = xbmcvfs.listdir(src_dir.rstrip('/') + '/')[1]
             except Exception:
                 entries = []
             for entry in entries:

@@ -7,9 +7,9 @@
 #     service.subtitles.opensubtitles addon settings.
 #  2. Keymap self-install: maps the '0' key to RunPlugin(autoplay_cancel) so
 #     AutoPlay can always be cancelled, even before anything starts playing.
-#     The mapping lives in resources/lib/modules/keymap.py and is also
-#     refreshed (and reloaded live) by default.py, so a fixed mapping does not
-#     have to wait for the next Kodi restart.
+#     The mapping lives in resources/lib/modules/control.py (KEYMAP) and is
+#     refreshed (and reloaded live) here and by default.py, so a fixed mapping
+#     does not have to wait for the next Kodi restart.
 #  3. AutoPlay cancel: the autoplay_cancel plugin route writes a flag file
 #     that the running AutoPlay loop polls every 0.5 s.
 
@@ -32,6 +32,26 @@ NAME = 'RLSBB+'
 
 def log(msg, level=xbmc.LOGINFO):
     xbmc.log('%s [service]: %s' % (NAME, msg), level)
+
+
+def _isdir(path):
+    """True when a directory exists (Kodi's exists() needs the trailing slash).
+
+    `xbmcvfs.exists()` reports False for a directory passed without a trailing
+    slash, even one that is plainly there. Here that meant the subtitle-cache
+    sweep never ran at all: `if not xbmcvfs.exists(d): return 0` returned on
+    every call. Same helper as control.vfs_isdir(), kept local because the
+    service should not depend on an import that can fail.
+    """
+    try:
+        if xbmcvfs.exists(str(path).rstrip('/') + '/'):
+            return True
+    except Exception:
+        pass
+    try:
+        return os.path.isdir(path)
+    except Exception:
+        return False
 
 
 def _ensure_keymap():
@@ -150,7 +170,7 @@ def _get_creds():
 
 def _subs_dir():
     d = os.path.join(DATA_PATH, 'subtitles')
-    if not xbmcvfs.exists(d):
+    if not _isdir(d):
         try:
             xbmcvfs.mkdirs(d)
         except Exception:
@@ -168,7 +188,7 @@ def cleanup_subtitles_cache(max_age_s=SUBS_MAX_AGE_S):
     removed = 0
     try:
         d = _subs_dir()
-        if not xbmcvfs.exists(d):
+        if not _isdir(d):
             return 0
         now = time.time()
         for name in os.listdir(d):
