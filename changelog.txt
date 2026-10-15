@@ -1,3 +1,10 @@
++ [B][COLOR lime]2.3.5[/B][/COLOR] [COLOR gold](15-10-2026)[/COLOR]
+- FIXED site subtitles failing with Real-Debrid "bad_token" (401) while playback through ResolveURL kept working. Real-Debrid access tokens expire; ResolveURL renews its own on a 401, but the site-subtitle code only ever read the token from ResolveURL's settings FILE and never renewed it, so from the moment the token expired every site subtitle failed (box log 2026-10-14 23:49: "RD unrestrict failed 401: bad_token", then no subtitle at all)
+- the subtitle code now reads Kodi's live copy of the token first (ResolveURL may have renewed it in memory without the file catching up), and on bad_token renews it once - the same refresh ResolveURL performs - stores the new token back in ResolveURL so playback and subtitles share one login, and retries the same mirror
+- a refresh that Real-Debrid refuses changes nothing: ResolveURL would wipe the whole authorisation in that case; here it only means no site subtitle this time, with a log line saying to re-authorise Real-Debrid in ResolveURL
+- the token lookup looked for a setting called RDtoken/Rtoken that ResolveURL never writes, and only worked through a loose fallback; it now reads RealDebridResolver_token by name
+- regression tests: test_scrape_and_subs.py [8] - live token preferred, bad_token -> one refresh -> retry -> download, renewed token stored back, refused refresh leaves the login untouched
+
 + [B][COLOR lime]2.3.4[/B][/COLOR] [COLOR gold](15-10-2026)[/COLOR]
 - FIXED holding 0 to stop a scan starting a NEW scan a few seconds later. A short press of 0 cancelled AutoPlay, but a long press was still Kodi's own "Queue" in the release listing - and Queue on the highlighted AUTOPLAY entry (the top item) makes Kodi open that folder, which is exactly how AutoPlay starts. The box log showed it: run cancelled, 0 held, new "110 sources... trying 1/110" five seconds later, again and again. A long press of 0 now stops too, and 0 is not bound to Queue anywhere
 - safety net: AutoPlay refuses to start a new run within 10 seconds of a 0/STOP press, whatever opened it; the press is consumed, so selecting AUTOPLAY again starts normally

@@ -26,6 +26,10 @@ RAR_PASSWORD = 'sub'
 UNRAR_DIR = '/data/local/tmp/rbb/unrar'
 
 RD_API = 'https://api.real-debrid.com/rest/1.0'
+RD_OAUTH = 'https://api.real-debrid.com/oauth/v2'
+RD_GRANT = 'http://oauth.net/grant_type/device/1.0'
+RESOLVEURL_ID = 'script.module.resolveurl'
+_RD_KEY = 'RealDebridResolver_%s'
 
 
 def _dbg(msg):
@@ -82,43 +86,115 @@ def find_sub_rar(release_html, timeout=20):
     return []
 
 
-def _rd_token():
-    """Real-Debrid token from resolveurl's stored settings."""
+def _rd_setting(key):
+    """One of ResolveURL's Real-Debrid settings ('token', 'refresh',
+    'client_id', 'client_secret'), or ''.
+
+    Kodi's live copy comes first: ResolveURL renews an expired token during
+    playback and Kodi holds the new one in memory, so the settings FILE can
+    still carry the dead token. The file is only the fallback. Values are
+    never logged.
+    """
+    name = _RD_KEY % key
+    try:
+        import xbmcaddon
+        v = xbmcaddon.Addon(RESOLVEURL_ID).getSetting(name)
+        if v:
+            return v.strip()
+    except Exception:
+        pass
     try:
         import xbmcaddon
         import xbmcvfs
-        a = xbmcaddon.Addon('script.module.resolveurl')
-        p = xbmcvfs.translatePath(a.getAddonInfo('profile'))
+        p = xbmcvfs.translatePath(xbmcaddon.Addon(RESOLVEURL_ID).getAddonInfo('profile'))
         with open(os.path.join(p, 'settings.xml')) as f:
-            m = re.search(r'id="RD?token"[^>]*>([^<]+)<', f.read(), re.I)
+            m = re.search(r'<setting id="%s"[^>]*>([^<]+)</setting>' % re.escape(name), f.read())
         if m:
-            return m.group(1)
-        m = re.search(r'token">([A-Z0-9]{20,})</setting>', open(
-            os.path.join(p, 'settings.xml')).read())
-        if m:
-            return m.group(1)
+            return m.group(1).strip()
     except Exception as e:
-        _dbg('rd token lookup failed: %s' % e)
-    return None
+        _dbg('rd %s lookup failed: %s' % (key, e))
+    return ''
 
 
-def unrestrict(link, token, timeout=30):
+def _rd_token():
+    """Real-Debrid access token from ResolveURL's settings, or None.
+
+    (It used to look for an id "RDtoken"/"Rtoken", which ResolveURL never
+    writes - it only worked through a loose fallback pattern, and only ever
+    read the file, never Kodi's current value.)"""
+    return _rd_setting('token') or None
+
+
+def _rd_refresh():
+    """Renew an expired Real-Debrid access token and return the new one.
+
+    Same device-flow refresh ResolveURL performs on a 401, and the result is
+    stored back in ResolveURL so playback and site subtitles keep sharing one
+    login. Unlike ResolveURL, a failed refresh changes NOTHING (ResolveURL
+    wipes the whole authorisation) - it only means no site subtitle this time.
+    """
+    cid, secret, refresh = (_rd_setting('client_id'), _rd_setting('client_secret'),
+                            _rd_setting('refresh'))
+    if not (cid and secret and refresh):
+        _dbg('RD token expired and no refresh credentials - re-authorise '
+             'Real-Debrid in ResolveURL settings')
+        return None
+    try:
+        r = requests.post(RD_OAUTH + '/token', timeout=20,
+                          data={'client_id': cid, 'client_secret': secret,
+                                'code': refresh, 'grant_type': RD_GRANT})
+        js = r.json() if r.status_code == 200 else {}
+    except Exception as e:
+        _dbg('RD token refresh failed: %s' % e)
+        return None
+    token = js.get('access_token')
+    if not token:
+        _dbg('RD token refresh refused (HTTP %s) - re-authorise Real-Debrid '
+             'in ResolveURL settings' % r.status_code)
+        return None
+    try:
+        import xbmcaddon
+        a = xbmcaddon.Addon(RESOLVEURL_ID)
+        a.setSetting(_RD_KEY % 'token', token)
+        if js.get('refresh_token'):
+            a.setSetting(_RD_KEY % 'refresh', js['refresh_token'])
+    except Exception as e:
+        _dbg('RD token refreshed but not stored: %s' % e)
+    _dbg('RD token refreshed')
+    return token
+
+
+def _unrestrict(link, token, timeout=30):
+    """(http status, download url or None) for one RD unrestrict call."""
     r = requests.post(RD_API + '/unrestrict/link',
                       headers={'Authorization': 'Bearer ' + token},
                       data={'link': link}, timeout=timeout)
     if r.status_code != 200:
         _dbg('RD unrestrict failed %s: %s' % (r.status_code, r.text[:100]))
-        return None
-    return r.json().get('download')
+        return r.status_code, None
+    return 200, r.json().get('download')
+
+
+def unrestrict(link, token, timeout=30):
+    return _unrestrict(link, token, timeout)[1]
 
 
 def download_rar(rar_links, token, timeout=90):
     """RD-unrestrict + download the rar, trying each mirror; returns local
-    path or None."""
+    path or None. An expired token (401 bad_token) is renewed once and the
+    same mirror retried - before this, every subtitle failed from the moment
+    the token expired until something else happened to renew it."""
     if isinstance(rar_links, str):
         rar_links = [rar_links]
+    refreshed = False
     for link in rar_links:
-        dl = unrestrict(link, token)
+        status, dl = _unrestrict(link, token)
+        if status == 401 and not refreshed:
+            refreshed = True
+            new = _rd_refresh()
+            if new:
+                token = new
+                status, dl = _unrestrict(link, token)
         if not dl:
             continue
         try:
