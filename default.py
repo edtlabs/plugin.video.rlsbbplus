@@ -928,8 +928,8 @@ def GetLinks(section, url, img, plot):  # Get Links
             title = url.rpartition('/')
             title = title[2].replace('.html', '')
             title = title.replace('.htm', '')
-            title = title.replace('.rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
-            title = title.replace('rar', '[COLOR red][B][I]RAR no streaming[/B][/I][/COLOR]')
+            # (archives never get this far - collect_sources drops .rar/.zip -
+            # and a bare 'rar' replace used to mangle names like 'Library')
             title = title.replace('www.', '')
             title = title.replace('-', ' ')
             title = title.replace('_', ' ')
@@ -964,13 +964,7 @@ def GetLinks(section, url, img, plot):  # Get Links
                 links.append((host, title, url, name))
 
         if control.setting('test.links') == 'true':
-            threads = []
-            for i in links:
-                threads.append(Thread(link_tester, i))
-            [i.start() for i in threads]
-            [i.join() for i in threads]
-
-            for item in tested_links:
+            for item in _run_link_tests(links):
                 link, title, name = item[0], item[1], item[2]
                 cm = [
                     (control.lang(32007).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=settings)',),
@@ -1472,15 +1466,92 @@ def response_html(url, cachetime):
         _oops_toast('response_html')
 
 
+# Link tester ("test.links" setting): probes each release link so dead ones can
+# be hidden. Bounded: at most LINK_TEST_WORKERS probes run at once, each probe
+# gets LINK_PROBE_TIMEOUT seconds and a single attempt, and the whole pass gives
+# up after LINK_TEST_TIMEOUT seconds - the listing waits for this pass, so the
+# deadline IS how long opening a release can take. On the box 6 workers checked
+# ~90 links in ~37 s; a release page posts 100-650 distinct uploads, so the
+# probes are I/O-bound and run 12 wide, and anything unchecked at the deadline
+# is listed anyway (size N/A) rather than hidden.
+LINK_TEST_WORKERS = 12
+LINK_TEST_TIMEOUT = 20
+LINK_PROBE_TIMEOUT = '12'
+
+
+def _run_link_tests(links):
+    """Probe every release link and return the entries to list.
+
+    This used to start one thread per link and join them all with no timeout,
+    so the listing waited for the slowest dead host (up to two minutes each,
+    all of them at once). Links still unchecked when the deadline passes are
+    kept as unverified (size N/A) instead of disappearing from the listing.
+    """
+    pending = list(links)
+    done = set()
+    lock = threading.Lock()
+
+    def _worker():
+        while True:
+            with lock:
+                if not pending:
+                    return
+                item = pending.pop(0)
+            try:
+                link_tester(item)
+            except BaseException as e:
+                addon.log('LINK TEST: probe crashed for %r: %s' % (item, e))
+            finally:
+                with lock:
+                    try:
+                        done.add(item[2])
+                    except (IndexError, TypeError):
+                        pass
+
+    workers = []
+    for _ in range(min(LINK_TEST_WORKERS, len(links))):
+        w = threading.Thread(target=_worker)
+        w.daemon = True
+        w.start()
+        workers.append(w)
+    deadline = time.time() + LINK_TEST_TIMEOUT
+    for w in workers:
+        w.join(max(0.0, deadline - time.time()))
+
+    with lock:
+        # past the deadline: hand out no more work, so the workers finish
+        # their current probe and exit instead of keeping the plugin
+        # invocation alive in the background
+        del pending[:]
+        shown = list(tested_links)
+        checked = set(done)
+    shown_links = set(entry[0] for entry in shown)
+    for entry in links:
+        if not isinstance(entry, (tuple, list)) or len(entry) != 4:
+            continue                    # logged by the worker that got it
+        host, title, link, name = entry
+        if link in checked or link in shown_links:
+            continue
+        addon.log('LINK TEST: no answer before the deadline, kept unverified: %s' % link)
+        shown.append((link, '%s|[COLORlime][B]N/A[/COLOR][/B]| - %s' % (host, title), name))
+    return shown
+
+
 def link_tester(item):
     try:
         host, title, link, name = item[0], item[1], item[2], item[3]
+    except (IndexError, TypeError):
+        addon.log('URL ERROR: malformed link entry: %r' % (item,))
+        return
+    try:
         # addon.log('URL Tested: [%s]: URL: %s ' % (host.upper(), link))
         na = ['has been deleted', 'file not found', 'file removed', 'sorry', 'step 1: select your plan']
-        r = cloudflare_mode(link)
-        if r is None:
-            addon.log('NO result: [%s]: URL: %s ' % (host.upper(), link))
-            return False, 'N/A'
+        r = cloudflare_mode(link, timeout=LINK_PROBE_TIMEOUT, attempts=1)
+        if not r:
+            # no answer within the probe timeout: keep the link, unverified,
+            # rather than hiding what the site posted
+            addon.log('NO result (kept unverified): [%s]: URL: %s ' % (host.upper(), link))
+            tested_links.append((link, '%s|[COLORlime][B]N/A[/COLOR][/B]| - %s' % (host, title), name))
         else:
             if any(i in r.lower() for i in na):
                 addon.log('URL Removed: [%s]: URL: %s ' % (host.upper(), link))
@@ -1771,8 +1842,8 @@ def collect_sources(html):
             if re.search(r'\.(?:jpe?g|png|gif|webp|bmp|svg)(?:\?|$)', low):
                 stats['junk'] += 1
                 continue
-            # the same file posted twice as /Name.mkv and /Name.mkv.html
-            clean = low.split('?')[0]
+            # the same upload posted twice as /ID/Name.mkv and /ID/Name.mkv.html
+            clean = low.split('?')[0].split('#')[0].rstrip('/')
             if clean.endswith('.html'):
                 clean = clean[:-5]
             # Dedupe on the FULL host, not GetDomain(). GetDomain() returns the
@@ -1781,10 +1852,18 @@ def collect_sources(html):
             # different files that merely share a filename were thrown away as
             # "the same one". The site's bot reposts the identical URL over and
             # over, which an exact key still collapses.
-            _netloc = urlparse(clean).netloc.lower()
+            #
+            # The key is the whole PATH, file id included - not just the file
+            # name. The site posts the same episode to one host several times
+            # (rapidgator /file/<id-1>/Name.mkv, /file/<id-2>/Name.mkv, ...):
+            # those are separate uploads, any of which may be the one still
+            # alive, and keying on the name alone threw away 30 of the 110
+            # mirrors on a real page (Bobby Flay's The Line S01E06).
+            _p = urlparse(clean)
+            _netloc = _p.netloc.lower()
             if _netloc.startswith('www.'):
                 _netloc = _netloc[4:]
-            key = (_netloc, clean.rsplit('/', 1)[-1])
+            key = (_netloc, _p.path)
             if link in seen or key in seen:
                 stats['dupe'] += 1
                 continue
@@ -2579,6 +2658,26 @@ def _is_direct_media(url):
         return False
 
 
+_ASSET_EXT_RE = re.compile(
+    r'\.(?:svg|png|jpe?g|gif|webp|bmp|ico|css|js|html?)$', re.I)
+
+
+def _is_asset_url(url):
+    """True when a resolver handed back a page asset instead of a stream.
+
+    Seen on the box: the uploady free resolver scraped the site's own logo
+    (https://uploady.io/assets/images/logopremwhite.svg) and returned it as
+    "the video", so Kodi tried to decode an SVG and the attempt cost a full
+    player open/close. Kodi appends headers after '|', so only the part
+    before it is the URL.
+    """
+    try:
+        path = urlparse(str(url or '').split('|', 1)[0]).path
+        return bool(_ASSET_EXT_RE.search(path))
+    except BaseException:
+        return False
+
+
 def _hmf_resolve(link, include_universal):
     """Resolve one link through resolveurl, optionally ignoring debrid.
 
@@ -2592,12 +2691,15 @@ def _hmf_resolve(link, include_universal):
         if not hmf:
             return None, 'host_dead', 'no resolver claims %s' % link
         direct = hmf.resolve(include_universal=include_universal)
+        if direct and _is_asset_url(direct):
+            return None, 'host_dead', ('resolver returned a page asset, not a video: %s'
+                                       % str(direct).split('|', 1)[0])
         return direct, ('ok' if direct else 'error'), ('' if direct else 'resolved to nothing')
     except BaseException as e:
         return None, _classify_resolve_error(e), str(e)
 
 
-def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
+def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT, should_stop=None):
     """Resolve one source with a hard timeout so the loop can never wedge.
 
     Returns (direct_url, verdict, error_text). A daemon thread does the actual
@@ -2618,8 +2720,13 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
     def _worker():
         try:
             if 'filespayout' in host:
-                out['direct'] = filespayouts_resolve(link)
-                out['verdict'] = 'ok' if out.get('direct') else 'host_dead'
+                direct = filespayouts_resolve(link)
+                if direct and _is_asset_url(direct):
+                    direct = None
+                out['direct'] = direct
+                out['verdict'] = 'ok' if direct else 'host_dead'
+                if not direct:
+                    out['error'] = 'filespayouts gave no stream URL'
             else:
                 # Two passes. Pass 1 is whatever the box is configured for, so a
                 # file that IS in the RD cache still takes the fast route. When
@@ -2629,6 +2736,9 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
                 first_verdict = verdict
                 if direct:
                     out['direct'], out['verdict'] = direct, 'ok'
+                    return
+                if should_stop and should_stop():
+                    out['verdict'] = 'cancelled'
                     return
                 if verdict in ('rd_uncached', 'error', 'host_dead'):
                     addon.log('AUTOPLAY: %s debrid path failed (%s: %s) - '
@@ -2657,7 +2767,14 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT):
     t = threading.Thread(target=_worker)
     t.daemon = True
     t.start()
-    t.join(timeout)
+    # poll instead of one long join, so the 0/STOP key is honoured within a
+    # quarter second instead of after the whole resolve timeout
+    end = time.time() + timeout
+    while t.is_alive() and time.time() < end:
+        t.join(0.25)
+        if should_stop and should_stop():
+            addon.log('AUTOPLAY resolve cancelled, abandoning: %s' % link)
+            return None, 'cancelled', 'cancelled by user'
     if t.is_alive():
         addon.log('AUTOPLAY resolve hung >%ss, abandoning: %s' % (timeout, link))
         return None, 'timeout', 'timeout after %ss' % timeout
@@ -2749,6 +2866,12 @@ def AutoPlay(url, img=None, plot=''):
 
     monitor = xbmc.Monitor()
     player = AutoPlayPlayer()
+
+    def _cancel_requested():
+        # the cheap, non-latching part of _autoplay_cancel_check: safe to call
+        # from inside a resolve wait, and the flag file is left for the loop
+        return bool(monitor.abortRequested() or player.cancel_latched
+                    or player.cancel_requested or os.path.exists(AUTOPLAY_CANCEL_FILE))
     # flag file lets the keymap / other processes cancel a running loop
     try:
         if os.path.exists(AUTOPLAY_CANCEL_FILE):
@@ -2951,7 +3074,9 @@ def AutoPlay(url, img=None, plot=''):
                       'Source %d/%d [%s] %s\nBack/0 = stop all  |  menu button/X = skip this one'
                       % (idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
-            direct, verdict, err = _resolve_source(link, host)
+            direct, verdict, err = _resolve_source(link, host, should_stop=_cancel_requested)
+            if verdict == 'cancelled':
+                break  # 0/STOP pressed mid-resolve: stop now, not a dead source
             if verdict == 'timeout':
                 dead_streak += 1
             elif not direct:

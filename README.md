@@ -29,7 +29,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.2** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.3** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
 (see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
@@ -41,6 +41,9 @@ saved Kodi Favourites (`userdata/favourites.xml`) from `plugin.video.releaseBB`
 to `plugin.video.rlsbbplus` so favourites saved before the rename keep working
 after the old add-on is removed, and fixes a `SameFileError` in `sitesubs.py`
 when an archive extracts a clean subtitle filename directly into the cache root.
+2.3.3 lists every distinct upload a release posts (several uploads of one file
+to the same host used to collapse into one), never attaches a subtitle from a
+different title or from an earlier video's archive, and bounds the link check.
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.

@@ -166,6 +166,8 @@ def extract(rar_path, out_dir):
 
 def _norm(s):
     s = (s or '').lower()
+    # 'H.264' / 'x.265' and 'h264' are the same codec tag
+    s = re.sub(r'\b([hx])[ ._-]?(26[45])\b', r'\1\2', s)
     s = re.sub(r'[\[\]\(\)]', ' ', s)
     s = re.sub(r'[^a-z0-9]+', ' ', s)
     return re.sub(r'\s+', ' ', s).strip()
@@ -227,6 +229,59 @@ def _release_tail_tokens(name):
     return tokens[start:] if start is not None else tokens
 
 
+_TITLE_STOPWORDS = frozenset(('the', 'a', 'an', 'of', 'and', 'in', 'on', 'to'))
+
+
+def _title_tokens(name):
+    """The title words of a release name: everything BEFORE the year or the
+    SxxExx token. Empty when the name has neither (no title to compare)."""
+    tokens = _release_tokens(name)
+    for i, t in enumerate(tokens):
+        if _YEAR_TOKEN_RE.fullmatch(t) or _EPISODE_TOKEN_RE.fullmatch(t):
+            return tokens[:i]
+    return []
+
+
+def _title_of(tokens):
+    """_title_tokens() for an already-normalised token list (page h1)."""
+    for i, t in enumerate(tokens):
+        if _YEAR_TOKEN_RE.fullmatch(t) or _EPISODE_TOKEN_RE.fullmatch(t):
+            return tokens[:i]
+    return []
+
+
+def _titles_agree(a, b):
+    """Could title token lists `a` and `b` name the same show/movie?
+
+    The subtitle's title only has to be RECOGNISABLY the same, not equal:
+    one shared real word is enough ('bobby flays the line' vs 'bobby flay
+    the line'), and an abbreviation matches its spelled-out form
+    ('i o o t f' vs 'invasion of ...'). What it must never do is pass a
+    different show - 'the drop a snowfall saga' was attached to
+    'bobby flays the line' because both were S01E06 1080p WEB h264 and the
+    title was not compared at all.
+    """
+    if not a or not b:
+        return True                       # nothing to compare: do not block
+    wa = set(a) - _TITLE_STOPWORDS
+    wb = set(b) - _TITLE_STOPWORDS
+    if wa & wb:
+        return True
+
+    def _initials(tokens):
+        return ''.join(t[0] for t in tokens if t)
+
+    def _squash(tokens):
+        return ''.join(tokens)
+
+    for x, y in ((a, b), (b, a)):
+        sx = _squash(x)
+        if len(sx) >= 2 and sx in (_initials(y), _initials(
+                [t for t in y if t not in _TITLE_STOPWORDS])):
+            return True
+    return False
+
+
 def best_match(files, playing_name):
     """Pick the sub file whose release tag best matches the playing file.
 
@@ -242,6 +297,21 @@ def best_match(files, playing_name):
     t_tail = _release_tail_tokens(playing_name)
     t_sxxexx = _episode_token(t_tokens)
     t_res = _resolution(t_tokens)
+    t_title = _title_tokens(playing_name)
+
+    def _sub_title(path):
+        return _title_tokens(re.sub(r'_track\d+.*$', '', os.path.basename(path)))
+
+    # Never attach another title's subtitle, however well its tail matches.
+    # Only enforced when the playing name really is a release name (has a
+    # year or SxxExx); an obfuscated stream name has no title to compare.
+    if t_title:
+        kept = [p for p in files if _titles_agree(t_title, _sub_title(p))]
+        if len(kept) != len(files):
+            _dbg('ignored %d subtitle(s) for a different title' % (len(files) - len(kept)))
+        files = kept
+        if not files:
+            return None
 
     def score(path):
         base = os.path.basename(path)
@@ -263,7 +333,14 @@ def best_match(files, playing_name):
         return s
 
     ranked = sorted(files, key=lambda p: (-score(p), os.path.basename(p)))
-    return ranked[0]
+    best = ranked[0]
+    # A penalty alone is not enough: with only the wrong episode in the
+    # archive it would still win. A wrong episode is never attached.
+    b_base = re.sub(r'_track\d+.*$', '', os.path.basename(best))
+    b_sxxexx = _episode_token(_release_tokens(b_base))
+    if t_sxxexx and b_sxxexx and t_sxxexx != b_sxxexx:
+        return None
+    return best
 
 
 def _slug(name):
@@ -307,6 +384,11 @@ def _page_matches(html, name):
         return False
     we, he = _episode_token(want), _episode_token(have_t)
     if we and he and we != he:
+        return False
+    # Same episode number is not the same show: 'The Drop A Snowfall Saga
+    # S01E06 1080p WEB h264' shares five tokens with 'Bobby Flays The Line
+    # S01E06 1080p WEB h264' and used to pass on the overlap alone.
+    if not _titles_agree(_title_tokens(name), _title_of(have_t)):
         return False
     shared = len(set(want) & set(have_t))
     return shared >= max(2, int(min(len(want), len(have_t)) * 0.5))
@@ -444,20 +526,26 @@ def get_site_subtitle(release_html, playing_name, work_root=None):
         rar_path = download_rar(rar_links, token)
         if not rar_path:
             return None
+        root = work_root or os.path.join(tempfile.gettempdir(), 'rbb_subs')
+        run_dir = None
         try:
-            root = work_root or os.path.join(tempfile.gettempdir(), 'rbb_subs')
-            files = extract(rar_path, root)
+            # Extract into a FRESH directory for this archive only. extract()
+            # lists everything under the directory it is given, and it used to
+            # be given the shared subtitle cache - so every SRT ever extracted
+            # (87 files from the previous release) competed with this
+            # release's own, and the previous show's subtitle won.
+            os.makedirs(root, exist_ok=True)
+            run_dir = tempfile.mkdtemp(prefix='extract-', dir=root)
+            files = extract(rar_path, run_dir)
             pick = best_match(files, playing_name)
             _dbg('extracted %d files; best match: %s' % (
                 len(files), pick and os.path.basename(pick)))
             if not pick:
                 return None
             # stable destination next to our other subtitle caches
-            dest_dir = root
-            os.makedirs(dest_dir, exist_ok=True)
             safe = re.sub(r'[^A-Za-z0-9_.\[\]-]+', '_',
                           os.path.basename(pick))
-            dest = os.path.join(dest_dir, safe)
+            dest = os.path.join(root, safe)
             if os.path.abspath(pick) != os.path.abspath(dest):
                 shutil.copyfile(pick, dest)
             return dest
@@ -466,6 +554,8 @@ def get_site_subtitle(release_html, playing_name, work_root=None):
                 os.remove(rar_path)
             except OSError:
                 pass
+            if run_dir:
+                shutil.rmtree(run_dir, ignore_errors=True)
     except Exception as e:
         _dbg('site subtitle chain error: %s' % e)
         return None

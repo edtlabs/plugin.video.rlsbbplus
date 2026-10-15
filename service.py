@@ -15,6 +15,7 @@
 
 import os
 import re
+import shutil
 import time
 import base64
 import gzip
@@ -194,6 +195,13 @@ def cleanup_subtitles_cache(max_age_s=SUBS_MAX_AGE_S):
         for name in os.listdir(d):
             p = os.path.join(d, name)
             try:
+                if name.startswith('extract-') and os.path.isdir(p):
+                    # a per-archive extraction dir sitesubs normally removes
+                    # itself; one left behind (Kodi killed the script) is junk
+                    if now - os.path.getmtime(p) > 3600:
+                        shutil.rmtree(p, ignore_errors=True)
+                        removed += 1
+                    continue
                 if not os.path.isfile(p):
                     continue
                 if now - os.path.getmtime(p) > max_age_s:
