@@ -1,4 +1,9 @@
 # -*- coding: utf-8 -*-
+import time
+# When Kodi started this invocation, taken before the imports below: on the box
+# a re-entry has stalled on an import for minutes, and _autoplay_reopened()
+# must still date it from when Kodi opened the route, not from when it ran.
+_INVOKED_AT = time.time()
 import requests
 
 import xbmc
@@ -12,7 +17,6 @@ import sys
 import os
 import threading
 import random
-import time
 from resources.lib.modules import client
 from resources.lib.modules import control
 from resources.lib.modules import cache
@@ -2032,6 +2036,11 @@ AUTOPLAY_DONE_DIR = os.path.join(control.dataPath, 'autoplay_done')
 # _clear_playlist_on_exit), so this only has to outlast that - but it is kept
 # generous so a double-tap on the listing cannot restart it either.
 AUTOPLAY_DONE_TTL = 180
+# per-release "the user just stopped this" markers. See _autoplay_reopened().
+AUTOPLAY_STOPPED_DIR = os.path.join(control.dataPath, 'autoplay_stopped')
+# An AUTOPLAY route Kodi opens this soon after the user stopped the same
+# release is Kodi re-listing the folder, not the user choosing it. One-shot.
+AUTOPLAY_STOP_GUARD_S = 20
 
 # --------------------------------------------------------------------------
 # Skip list: "not this one, ever again".
@@ -2265,6 +2274,94 @@ def _mark_release_finished(url):
             fh.write(str(time.time()))
     except Exception as e:
         addon.log('AUTOPLAY: could not write done-marker: %s' % e)
+
+
+# A stopped release must stay stopped, too.
+#
+# AUTOPLAY is a FOLDER (see GetLinks): choosing it opens the folder, the run
+# finalises the empty listing at once and plays from inside it. So while the
+# video plays, Kodi's Videos window is sitting INSIDE the AUTOPLAY folder, and
+# when playback stops (or ends) Kodi re-lists the folder it returns to - which
+# runs AutoPlay again from source 1, for the same release. Box log 2026-10-15
+# 08:11: STOP, "stopped by user", and with no key pressed "AUTOPLAY: 539
+# sources ... trying (1/539)" - the episode started over; same on the next
+# STOP. A video that ENDED was already refused by the done-marker; a stopped
+# one is deliberately not marked finished, so it started over.
+#
+# Two checks, either one is enough:
+#   1. Container.FolderPath. While a folder is being listed, Kodi still shows
+#      the one it is leaving: choosing AUTOPLAY from the release list -> the
+#      release list's path; Kodi re-listing the AUTOPLAY folder -> this very
+#      route. Read BEFORE endOfDirectory: after it Kodi switches the path.
+#   2. a one-shot per-release stop marker, for when the infolabel is empty or
+#      the re-entry comes some other way: a route Kodi opened within
+#      AUTOPLAY_STOP_GUARD_S of the stop is refused.
+# The marker is consumed either way, so choosing AUTOPLAY again plays normally.
+
+
+def _autoplay_route_url(path):
+    """The release url when `path` is this add-on's AUTOPLAY route, else None."""
+    try:
+        p = urlparse(str(path or ''))
+        if p.scheme != 'plugin' or p.netloc.lower() != addon_id.lower():
+            return None
+        q = dict(parse_qsl(p.query))
+        if q.get('mode') != 'autoplay':
+            return None
+        return q.get('url') or None
+    except Exception:
+        return None
+
+
+def _same_release(a, b):
+    def _n(u):
+        return unquote_plus(str(u or '')).strip().rstrip('/').lower()
+    return bool(a) and bool(b) and _n(a) == _n(b)
+
+
+def _autoplay_stopped_path(url):
+    slug = _slug_from_url(url) or re.sub(r'[^a-zA-Z0-9_-]', '_', str(url))[-100:]
+    return os.path.join(AUTOPLAY_STOPPED_DIR, str(slug)[:120] + '.stopped')
+
+
+def _mark_release_stopped(url):
+    """Record when the user stopped this release (see _autoplay_reopened)."""
+    try:
+        if not os.path.isdir(AUTOPLAY_STOPPED_DIR):
+            os.makedirs(AUTOPLAY_STOPPED_DIR)
+        with open(_autoplay_stopped_path(url), 'w') as fh:
+            fh.write(str(time.time()))
+    except Exception as e:
+        addon.log('AUTOPLAY: could not write stop-marker: %s' % e)
+
+
+def _take_release_stopped(url):
+    """When this release was last stopped (time.time()), or None. The marker
+    is removed: it answers once."""
+    path = _autoplay_stopped_path(url)
+    try:
+        if not os.path.isfile(path):
+            return None
+        try:
+            with open(path, 'r') as fh:
+                when = float(fh.read().strip())
+        except (OSError, ValueError):
+            when = os.path.getmtime(path)
+        os.remove(path)
+        return when
+    except Exception:
+        return None
+
+
+def _autoplay_reopened(url, folder_path, invoked_at):
+    """Why this AUTOPLAY run is Kodi re-opening the folder after a stop or
+    end rather than the user choosing it, or '' when it is a real start."""
+    stopped_at = _take_release_stopped(url)
+    if _same_release(_autoplay_route_url(folder_path), url):
+        return 'Kodi re-listed the AUTOPLAY folder it was showing'
+    if stopped_at is not None and 0 <= invoked_at - stopped_at < AUTOPLAY_STOP_GUARD_S:
+        return 'opened %.1fs after this release was stopped' % (invoked_at - stopped_at)
+    return ''
 
 
 def _clear_playlist_on_exit(why=''):
@@ -2841,10 +2938,14 @@ def AutoPlay(url, img=None, plot=''):
     """Try each source in quality order until one plays.
 
     - Sources that fail to resolve or never start are skipped automatically.
-    - Stopping playback skips to the next source.
-    - Stopping twice within 1.5s (or letting a file end, or playing >2 min
-      then stopping) quits autoplay.
+    - Stopping playback (or 0) ends the run; a video that ends ends it too.
+      Neither starts the release again - see _autoplay_reopened().
     """
+    # must be read before the listing is finalised - see _autoplay_reopened()
+    try:
+        folder_path = xbmc.getInfoLabel('Container.FolderPath')
+    except BaseException:
+        folder_path = ''
     try:
         register_filespayouts_resolver()
     except Exception as e:
@@ -2861,6 +2962,14 @@ def AutoPlay(url, img=None, plot=''):
         control.directory(int(sys.argv[1]), True, False, False)
     except BaseException:
         pass
+
+    # Stop = stop, end = end: Kodi re-listing the AUTOPLAY folder it returns
+    # to after playback is not the user asking for the release again. Quietly,
+    # before anything that could show a dialog or touch the player.
+    reopened = _autoplay_reopened(url, folder_path, _INVOKED_AT)
+    if reopened:
+        addon.log('AUTOPLAY: not starting %s again - %s' % (url, reopened))
+        return
 
     if xbmc.Player().isPlaying():
         control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] something is already playing', NAME, ICON, 4000)
@@ -3230,7 +3339,9 @@ def AutoPlay(url, img=None, plot=''):
             # AUTOPLAY entry, and if Kodi is allowed to advance into it,
             # "next" re-runs this release from source 1 - the same episode
             # again, from a worse mirror. The release is deliberately NOT
-            # marked finished, so opening it again on purpose still works.
+            # marked finished, so opening it again on purpose still works -
+            # only Kodi's own re-listing of the folder is refused.
+            _mark_release_stopped(url)
             _clear_playlist_on_exit('stopped by user')
             break
 
