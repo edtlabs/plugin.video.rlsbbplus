@@ -2004,6 +2004,25 @@ def register_filespayouts_resolver():
 
 
 AUTOPLAY_CANCEL_FILE = os.path.join(control.dataPath, 'autoplay_cancel')
+# A new AutoPlay run is refused while the last 0/STOP press is younger than
+# this - see the check at the top of AutoPlay().
+AUTOPLAY_RESTART_GUARD_S = 10
+
+
+def _cancel_flag_age():
+    """Seconds since the cancel flag was written, or None when unknown.
+
+    The flag holds the time.time() it was written at (see
+    _write_autoplay_cancel); the file's mtime is the fallback."""
+    try:
+        with open(AUTOPLAY_CANCEL_FILE, 'r') as fh:
+            return max(0.0, time.time() - float(fh.read().strip()))
+    except (OSError, ValueError):
+        pass
+    try:
+        return max(0.0, time.time() - os.path.getmtime(AUTOPLAY_CANCEL_FILE))
+    except OSError:
+        return None
 # touched while AutoPlay drives playback, so the service can stay out of it
 AUTOPLAY_ACTIVE_FILE = os.path.join(control.dataPath, 'autoplay_active')
 # per-release "this one is finished" markers. See _finish_release().
@@ -2872,10 +2891,20 @@ def AutoPlay(url, img=None, plot=''):
         # from inside a resolve wait, and the flag file is left for the loop
         return bool(monitor.abortRequested() or player.cancel_latched
                     or player.cancel_requested or os.path.exists(AUTOPLAY_CANCEL_FILE))
-    # flag file lets the keymap / other processes cancel a running loop
+    # flag file lets the keymap / other processes cancel a running loop.
+    # A FRESH flag means 0/STOP was pressed a moment ago: whatever is opening
+    # this route now (Kodi re-entering the AUTOPLAY folder, a long press that
+    # queued it) is not the user asking for a new run, so refuse - once; the
+    # flag is consumed, so selecting AUTOPLAY again starts normally.
     try:
         if os.path.exists(AUTOPLAY_CANCEL_FILE):
+            age = _cancel_flag_age()
             os.remove(AUTOPLAY_CANCEL_FILE)
+            if age is not None and age < AUTOPLAY_RESTART_GUARD_S:
+                addon.log('AUTOPLAY: 0/STOP was pressed %.1fs ago - not starting a new run' % age)
+                control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] stopped - select AUTOPLAY again to restart',
+                                   NAME, ICON, 3000)
+                return
     except OSError:
         pass
 

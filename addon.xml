@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.3" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.4" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,10 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.3[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.4[/B][/COLOR] [COLOR gold](15-10-2026)[/COLOR]
+- FIXED holding 0 to stop a scan starting a new scan a few seconds later (a long press was still Kodi's Queue, which re-opened the AUTOPLAY entry). Holding 0 now stops too, and AutoPlay will not restart within 10 seconds of a stop
+
++ [B][COLOR lime]2.3.3[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
 - FIXED releases listing fewer links than the page shows: several uploads of the same file to one host were treated as duplicates and dropped (30 of 110 mirrors on one release). Every distinct upload is listed now
 - FIXED subtitles from the previous video being attached: archives are now extracted into their own folder, and a subtitle for a different title is never used
 - FIXED AutoPlay trying to play a host's logo image as the video, 0/STOP waiting for a resolve to finish, and "test links" making a release take 40+ seconds to open

@@ -341,7 +341,13 @@ KEYMAP_SKIP = 'RunPlugin(plugin://%s/?mode=autoplay_skip&amp;act=current)' % KEY
 #   videoosd        - the player OSD (0 with the OSD up types a digit to seek to)
 #   videos          - the release listing itself, which is where the user sits
 #                     while AutoPlay fetches and resolves sources, and where
-#                     Kodi's own <Videos><remote><zero>Queue</zero> lives
+#                     Kodi's own <Videos><remote><zero>Queue</zero> lives.
+#                     A LONG press must stop too: it used to be left as Queue,
+#                     and Queue on the highlighted AUTOPLAY entry (the top item
+#                     of the listing) makes Kodi open that folder - which starts
+#                     a brand-new AutoPlay run. Holding 0 to stop a scan was
+#                     therefore exactly what restarted it (box log 2026-10-14
+#                     23:50: run cancelled, 0 held, new run 5 s later).
 KEYMAP_WINDOW_SECTIONS = ('fullscreenvideo', 'fullscreeninfo', 'videoosd', 'videos')
 
 KEYMAP = u"""<keymap>
@@ -389,7 +395,7 @@ KEYMAP = u"""<keymap>
     </keyboard>
     <remote>
       <zero>%(cancel)s</zero>
-      <zero mod="longpress">Queue</zero>
+      <zero mod="longpress">%(cancel)s</zero>
     </remote>
   </videos>
 </keymap>""" % {'cancel': KEYMAP_CANCEL, 'skip': KEYMAP_SKIP}
