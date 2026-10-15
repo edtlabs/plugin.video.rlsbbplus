@@ -458,7 +458,8 @@ def get_site_subtitle(release_html, playing_name, work_root=None):
             safe = re.sub(r'[^A-Za-z0-9_.\[\]-]+', '_',
                           os.path.basename(pick))
             dest = os.path.join(dest_dir, safe)
-            shutil.copyfile(pick, dest)
+            if os.path.abspath(pick) != os.path.abspath(dest):
+                shutil.copyfile(pick, dest)
             return dest
         finally:
             try:

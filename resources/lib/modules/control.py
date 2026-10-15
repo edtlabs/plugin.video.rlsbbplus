@@ -561,6 +561,58 @@ def _legacy_profile_path():
                         LEGACY_ADDON_ID)
 
 
+def _favourites_path():
+    return os.path.join(translatePath('special://profile/'), 'favourites.xml')
+
+
+def migrate_legacy_favourites():
+    """Rewrite legacy plugin.video.releaseBB entries in Kodi's favourites.xml.
+
+    When the old add-on is removed, any Kodi Favourites saved before the rename
+    still point at the legacy plugin id and fail to open with 'Unable to find
+    plugin'. Rewriting them in place to the new plugin id keeps every saved
+    item working.
+
+    Cheap and idempotent: one small file read, and a write only when the legacy
+    id is actually present.
+    """
+    try:
+        fav_path = _favourites_path()
+        if not xbmcvfs.exists(fav_path):
+            return False
+        handle = xbmcvfs.File(fav_path)
+        try:
+            raw = handle.read()
+        finally:
+            handle.close()
+        if not raw:
+            return False
+        if isinstance(raw, bytes):
+            text = raw.decode('utf-8', 'ignore')
+        else:
+            text = raw
+        old_prefix = 'plugin://%s/' % LEGACY_ADDON_ID
+        new_prefix = 'plugin://%s/' % KEYMAP_ADDON_ID
+        if old_prefix not in text and LEGACY_ADDON_ID not in text:
+            return False
+        updated = text.replace(old_prefix, new_prefix).replace(
+            LEGACY_ADDON_ID, KEYMAP_ADDON_ID)
+        if updated == text:
+            return False
+        count = text.count(LEGACY_ADDON_ID)
+        out = xbmcvfs.File(fav_path, 'w')
+        try:
+            out.write(updated.encode('utf-8') if six.PY2 else updated)
+        finally:
+            out.close()
+        keymap_log('migrated %d favourite(s) in favourites.xml from %s to %s'
+                   % (count, LEGACY_ADDON_ID, KEYMAP_ADDON_ID))
+        return True
+    except Exception as e:
+        keymap_log('favourites migration failed: %s' % e)
+        return False
+
+
 def migrate_legacy_profile():
     """Copy the pre-rename add-on's state in, once. True when it copied.
 
@@ -568,15 +620,17 @@ def migrate_legacy_profile():
     anything reads a setting. Kodi writes the new profile dir itself; the
     marker file means this never runs twice, and a missing legacy profile
     (a clean box) is simply nothing to do. Copying is deliberate, not moving:
-    the old add-on stays intact as the rollback.
+    the old add-on stays intact as the rollback. Also rewrites any legacy
+    entries in userdata/favourites.xml so saved Kodi favourites keep working.
     """
+    fav_migrated = migrate_legacy_favourites()
     try:
         marker = os.path.join(dataPath, MIGRATE_MARKER)
         if xbmcvfs.exists(marker):
-            return False
+            return fav_migrated
         legacy = _legacy_profile_path()
         if not vfs_isdir(legacy):
-            return False
+            return fav_migrated
         if not vfs_isdir(dataPath):
             xbmcvfs.mkdirs(dataPath)
         copied = []
@@ -609,7 +663,7 @@ def migrate_legacy_profile():
             handle.write(LEGACY_ADDON_ID)
         finally:
             handle.close()
-        return bool(copied)
+        return bool(copied) or fav_migrated
     except Exception as e:
         keymap_log('profile carry-over failed: %s' % e)
-        return False
+        return fav_migrated

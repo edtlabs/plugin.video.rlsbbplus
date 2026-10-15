@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.1" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.2" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,11 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.1[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.2[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
+- FIXED Kodi Favourites saved under the old ReleaseBB add-on failing to open after the old add-on was uninstalled (Unable to find plugin plugin.video.releaseBB): RLSBB+ now automatically rewrites legacy plugin.video.releaseBB entries in userdata/favourites.xml to plugin.video.rlsbbplus on service start and plugin open
+- FIXED site subtitles failing to attach when the extracted subtitle file inside sub.rar was already at the target path (shutil.SameFileError: '... and ... are the same file')
+
++ [B][COLOR lime]2.3.1[/B][/COLOR] [COLOR gold](14-10-2026)[/COLOR]
 - FIXED the carry-over from the old ReleaseBB add-on never happening. Kodi's xbmcvfs.exists() answers False for a directory given without a trailing slash, so the old add-on's profile "did not exist" while every file inside it did - you would have been left with default settings. Directory checks now go through one helper; found on the box, not in a test
 - FIXED the same quirk silently disabling the subtitle cache sweep: the "delete site SRTs older than 7 days" housekeeping returned on its first line every time, so the folder grew without bound
 
