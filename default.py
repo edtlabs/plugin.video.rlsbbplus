@@ -1,19 +1,60 @@
 # -*- coding: utf-8 -*-
+import sys
 import time
 # When Kodi started this invocation, taken before the imports below: on the box
 # a re-entry has stalled on an import for minutes, and _autoplay_reopened()
 # must still date it from when Kodi opened the route, not from when it ran.
 _INVOKED_AT = time.time()
+import xbmc
+import xbmcplugin
+
+
+# Never be killed while loading.
+#
+# Kodi runs every Python add-on in one process, and Python 3.11's import lock
+# (_imp.acquire_lock) is shared by all of them. When Kodi gives up on a slow
+# listing ("script didn't stop in 5 seconds - let's kill it") it throws
+# SystemExit into the script; if that lands between importlib taking the lock
+# and the try: that releases it, the lock is held forever and EVERY later
+# add-on run in this Kodi hangs on its first import, until Kodi restarts. Box
+# 2026-10-15 08:14:05: "SystemExit ... _bootstrap line 199, in cb" (the line
+# right after acquire_lock), then nothing from RLSBB+ until the restart; again
+# 2026-10-16 04:25:30 -> frozen until the 05:01 restart.
+# Both times the run Kodi killed was the same thing: Kodi re-listing the
+# AUTOPLAY folder (back to the menu during playback, or after a stop) while
+# this file was still importing requests & co. That case is answered here,
+# before any of those imports, in a few milliseconds - nothing for Kodi to
+# kill. _autoplay_reopened() still does the full check for anything this
+# cheap string test lets through.
+def _early_relist_exit():
+    try:
+        query = sys.argv[2] if len(sys.argv) > 2 else ''
+        if 'mode=autoplay' not in query.lstrip('?').split('&'):
+            return False
+        here = xbmc.getInfoLabel('Container.FolderPath')
+
+        def _n(p):
+            return str(p or '').strip().rstrip('/').lower()
+        if not here or _n(here) != _n('plugin://plugin.video.rlsbbplus/' + query):
+            return False
+        xbmcplugin.endOfDirectory(int(sys.argv[1]), True, False, False)
+        xbmc.log('RLSBB+: AUTOPLAY: Kodi re-listed the AUTOPLAY folder - '
+                 'refused before loading anything', xbmc.LOGINFO)
+        return True
+    except BaseException:
+        return False
+
+
+if _early_relist_exit():
+    sys.exit()
+xbmc.log('RLSBB+: start %s' % (sys.argv[2][:160] if len(sys.argv) > 2 else ''), xbmc.LOGINFO)
 import requests
 
-import xbmc
 import xbmcgui
 import xbmcaddon
-import xbmcplugin
 import re
 import json
 import traceback
-import sys
 import os
 import threading
 import random
@@ -3645,6 +3686,10 @@ class Thread(threading.Thread):
     def run(self):
         self._target(*self._args)
 
+
+# with "start" above: how long loading took, and - if a run ever hangs again -
+# whether it hung while loading (start with no ready) or in the route itself
+addon.log('ready in %.1fs (mode=%s)' % (time.time() - _INVOKED_AT, mode))
 
 if mode == 'main':
     MainMenu()

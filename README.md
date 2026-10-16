@@ -29,7 +29,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.6** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.7** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
 (see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
@@ -47,7 +47,8 @@ different title or from an earlier video's archive, and bounds the link check.
 2.3.4 makes holding 0 stop a scan instead of restarting it. 2.3.5 renews an
 expired Real-Debrid token for site subtitles instead of failing with bad_token.
 2.3.6 makes STOP stop: Kodi re-opening the AUTOPLAY folder after playback no
-longer starts the episode over.
+longer starts the episode over. 2.3.7 stops Kodi freezing on "loading" after
+Back or STOP during AutoPlay (a kill mid-import left Python locked).
 
 `addon.xml` is the single source of truth for the version. This line is kept in
 sync by `check_version_sync.py`; see "Keeping the version honest" below.
