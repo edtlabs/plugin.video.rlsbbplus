@@ -60,7 +60,7 @@ def build_zip(repo_dir: Path, out_zip: Path) -> Path:
             rel = path.relative_to(repo_dir)
             if any(
                 part in rel.parts
-                for part in ("__pycache__", ".git", "tools")
+                for part in ("__pycache__", ".git", "tools", ".ruff_cache", ".pytest_cache")
             ):
                 continue
             if path.is_file() and path.suffix not in (".pyc", ".pyo") \
