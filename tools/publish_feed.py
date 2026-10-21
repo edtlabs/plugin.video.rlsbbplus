@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""One-command release: put RLSBB+ / rbbtrigger upgrades in front of every box.
+
+    python3 tools/publish_feed.py            # publish
+    python3 tools/publish_feed.py --dry-run  # show what would happen, change nothing
+
+What it does, in order:
+  1. Checks both add-on repos: on main, nothing uncommitted, and (RLSBB+)
+     addon.xml / README / changelog on the same version (check_version_sync.py).
+  2. Compares each add-on with what the live feed already serves. If the files
+     changed but the version did NOT, it stops: bump the version first (that is
+     the only way Kodi notices an upgrade). Unchanged add-ons are skipped.
+  3. Tags new versions (v<version>), pushes main + tags to the VPS Gitea.
+  4. Rebuilds the feed (addons.xml, addons.xml.md5, one zip per add-on) and
+     pushes it to the `feed` branch Kodi reads.
+  5. Refreshes the install page https://edt-labs.xyz/kodi/ (the repository
+     add-on zip that users install once).
+
+Boxes with the "RLSBB+ Repository" add-on pick the upgrade up on their next
+update check (Kodi checks about once a day, and on start-up).
+
+The repository add-on's own source lives in tools/repository.rlsbbplus/.
+Change it only together with its version number.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RLSBB = HERE.parent
+KODI_DEBUG = RLSBB.parent
+ADDONS = {  # add-on id -> git repo
+    "plugin.video.rlsbbplus": RLSBB,
+    "script.rbbtrigger": KODI_DEBUG / "script.rbbtrigger",
+}
+REPO_SRC = HERE / "repository.rlsbbplus"
+REMOTE = "gitea"
+FEED_URL = "https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/"
+VPS = "root@feed-host.invalid"
+KODI_DIR = "/var/www/edt-labs/kodi"
+VERSION_RE = re.compile(r'<addon\b[^>]*\bversion="([^"]+)"')
+
+
+def git(repo: Path, *args: str, binary: bool = False, check: bool = True):
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=not binary)
+    if check and r.returncode:
+        err = r.stderr if not binary else r.stderr.decode(errors="replace")
+        sys.exit(f"git {' '.join(args)} failed in {repo.name}:\n{err.strip()}")
+    return r.stdout
+
+
+def vkey(v: str):
+    return tuple(int(x) if x.isdigit() else x for x in re.split(r"[.\-]", v))
+
+
+def zip_files(data: bytes) -> dict[str, bytes]:
+    z = zipfile.ZipFile(io.BytesIO(data))
+    return {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+
+
+def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
+    xml = git(repo, "show", "main:addon.xml")
+    ver = VERSION_RE.search(xml).group(1)
+    data = git(repo, "archive", "--format=zip", f"--prefix={addon_id}/", "main", "--",
+               ".", ":!.gitignore", ":!tools", binary=True)
+    return xml, ver, data
+
+
+def build_repo_zip() -> tuple[str, str, bytes]:
+    xml = (REPO_SRC / "addon.xml").read_text()
+    assert FEED_URL in xml, "tools/repository.rlsbbplus/addon.xml must point at " + FEED_URL
+    ver = VERSION_RE.search(xml).group(1)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(REPO_SRC.iterdir()):
+            z.writestr(f"repository.rlsbbplus/{f.name}", f.read_bytes())
+    return xml, ver, buf.getvalue()
+
+
+def refresh_install_page(built) -> None:
+    """Install page https://edt-labs.xyz/kodi/: the current repository add-on zip."""
+    rxml, rver, rdata = built["repository.rlsbbplus"]
+    name = f"repository.rlsbbplus-{rver}.zip"
+    index = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>EarlyDeFi.Team Kodi source</title></head>'
+             f'<body><h1>EarlyDeFi.Team Kodi source</h1>'
+             f'<p>In Kodi: Add-ons &rarr; Install from zip file &rarr; this source &rarr; the zip below.</p>'
+             f'<a href="{name}">{name}</a></body></html>\n')
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / name).write_bytes(rdata)
+        (Path(tmp) / "index.html").write_text(index)
+        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS,
+                        f"find {KODI_DIR} -maxdepth 1 -name 'repository.rlsbbplus-*.zip' ! -name '{name}' -delete"],
+                       check=True)
+        subprocess.run(["scp", "-q", str(Path(tmp) / name), str(Path(tmp) / "index.html"), f"{VPS}:{KODI_DIR}/"],
+                       check=True)
+        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS, f"chmod 644 {KODI_DIR}/*"], check=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry-run", action="store_true", help="check and report only")
+    a = ap.parse_args()
+
+    # 1. repo checks
+    for addon_id, repo in ADDONS.items():
+        branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        if branch != "main":
+            sys.exit(f"{addon_id}: on branch '{branch}', switch to main first")
+        if git(repo, "status", "--porcelain").strip():
+            sys.exit(f"{addon_id}: uncommitted changes - commit them first")
+        git(repo, "fetch", "-q", REMOTE)
+    if subprocess.run([sys.executable, str(RLSBB / "check_version_sync.py")]).returncode:
+        sys.exit("RLSBB+ version numbers disagree (addon.xml / README / changelog) - fix that first")
+
+    # 2. compare with the live feed
+    git(RLSBB, "fetch", "-q", REMOTE, "feed")
+    live_xml = git(RLSBB, "show", f"{REMOTE}/feed:addons.xml")
+    live = dict(re.findall(r'<addon id="([^"]+)"[^>]*?version="([^"]+)"', live_xml))
+    built, changes = {}, []
+    for addon_id, repo in ADDONS.items():
+        built[addon_id] = build_addon_zip(addon_id, repo)
+    built["repository.rlsbbplus"] = build_repo_zip()
+    for addon_id, (xml, ver, data) in built.items():
+        old_ver = live.get(addon_id)
+        if old_ver is None or vkey(ver) > vkey(old_ver):
+            changes.append(f"{addon_id}: {old_ver or 'new'} -> {ver}")
+            continue
+        if vkey(ver) < vkey(old_ver):
+            sys.exit(f"{addon_id}: version {ver} is LOWER than the published {old_ver}")
+        live_zip = git(RLSBB, "show", f"{REMOTE}/feed:{addon_id}/{addon_id}-{ver}.zip", binary=True)
+        if zip_files(live_zip) != zip_files(data):
+            sys.exit(f"{addon_id}: files changed since {ver} was published, but the version is still {ver}.\n"
+                     f"Bump the version (addon.xml, plus README + changelog for RLSBB+), commit, run again.")
+    if not changes:
+        print("Nothing new to publish: the feed already has these exact versions.")
+        if not a.dry_run:
+            refresh_install_page(built)
+            print("Install page https://edt-labs.xyz/kodi/ checked/refreshed.")
+        return 0
+    print("Will publish:\n  " + "\n  ".join(changes))
+    if a.dry_run:
+        print("(dry run - nothing changed)")
+        return 0
+
+    # 3. tags + push
+    for addon_id, repo in ADDONS.items():
+        ver = built[addon_id][1]
+        tag = f"v{ver}"
+        if not git(repo, "tag", "-l", tag).strip():
+            git(repo, "tag", tag, "main")
+        git(repo, "push", "-q", REMOTE, "main", tag)
+
+    # 4. feed commit on top of the existing feed branch
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = Path(tmp) / "feed"
+        git(RLSBB, "worktree", "add", "-q", "--detach", str(wt), f"{REMOTE}/feed")
+        try:
+            for p in list(wt.iterdir()):
+                if p.name != ".git":
+                    subprocess.run(["rm", "-rf", str(p)], check=True)
+            xmls = []
+            for addon_id, (xml, ver, data) in built.items():
+                (wt / addon_id).mkdir(exist_ok=True)
+                (wt / addon_id / f"{addon_id}-{ver}.zip").write_bytes(data)
+                xmls.append(re.sub(r"^<\?xml[^>]*\?>\s*", "", xml).strip())
+            addons = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
+                      + "\n".join(xmls) + "\n</addons>\n")
+            (wt / "addons.xml").write_text(addons)
+            (wt / "addons.xml.md5").write_text(hashlib.md5(addons.encode()).hexdigest())
+            git(wt, "add", "-A")
+            git(wt, "commit", "-q", "-m", "Publish: " + "; ".join(changes))
+            git(wt, "push", "-q", REMOTE, "HEAD:refs/heads/feed")
+        finally:
+            git(RLSBB, "worktree", "remove", "--force", str(wt), check=False)
+
+    refresh_install_page(built)
+    print("Published. Boxes with the RLSBB+ Repository add-on get it on their next update check.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

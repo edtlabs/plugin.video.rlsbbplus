@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="repository.rlsbbplus" name="RLSBB+ Repository" version="1.0.1" provider-name="cybertr0n">
+  <requires>
+    <import addon="xbmc.addon" version="18.0.0"/>
+  </requires>
+  <extension point="xbmc.addon.repository" name="RLSBB+ Repository">
+    <dir>
+      <info compressed="false">https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/addons.xml</info>
+      <checksum>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/addons.xml.md5</checksum>
+      <datadir zip="true">https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/</datadir>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary>RLSBB+ update feed</summary>
+    <description>Keeps RLSBB+ and script.rbbtrigger up to date. Hosted on the project's Gitea.</description>
+    <platform>all</platform>
+    <license>GPL-3.0-only</license>
+    <assets>
+      <icon>icon.png</icon>
+    </assets>
+  </extension>
+</addon>
