@@ -29,7 +29,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.8** — RLSBB+ artwork release; code unchanged from 2.3.7, which was verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.9** — idle-only auto-updates from the RLSBB+ Repository (see changelog.txt); playback code as verified in 2.3.7 on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
 (see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
@@ -98,7 +98,9 @@ Key changes vs upstream 2.1.2 (see `changelog.txt` for the per-release detail):
 
 ## Installing / updating on the box
 
-No repo addons are used. Install a zip:
+Normal updates now come from the **RLSBB+ Repository** (`repository.rlsbbplus`, served from this repo's `feed` branch): from 2.3.9 the service keeps the box on it and installs updates only while nothing is playing. A device that runs 2.3.9 once also gets switched over if it was installed from a zip.
+
+For a first install, or to test a build before publishing, install a zip:
 
 ```bash
 # run from kodi-debug/ (the add-on directory lives inside it - Kodi's "install
