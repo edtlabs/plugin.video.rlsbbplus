@@ -155,7 +155,7 @@ ICON = ADDON.getAddonInfo('icon')
 
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
-IconPath = control.addonPath + "/resources/icons/"
+IconPath = control.addonPath + "/resources/art/"
 BANNER = IconPath + "banner.png"
 base = control.setting('domain')
 BASE_URL = 'http://%s' % base.lower()
