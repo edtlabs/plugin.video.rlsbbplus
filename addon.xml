@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.10" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.11" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,11 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.11[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED trailers not playing: RLSBB+ always sent them to the stock SmartTube app (org.smarttube.stable), and on a box with a different SmartTube build - like SmartTube-Tech (org.smarttube.tech) - Kodi could not launch it. The installed SmartTube app is now detected; with none installed, trailers play through the YouTube addon instead
+- new setting under the trailer player: SmartTube app id (auto = detect)
+
++ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - the new RLSBB+ icon, fanart and menu icons now show straight away: the artwork moved to resources/art/, so Kodi no longer serves its saved copies of the old images (it only re-checks a saved image once a day)
 
 + [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
