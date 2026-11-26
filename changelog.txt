@@ -1,3 +1,13 @@
++ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- NEW resources/lib/modules/autoupdate.py, run from the service loop, keeps RLSBB+ updating from repository.rlsbbplus and acts ONLY while the box is idle: nothing playing, no AutoPlay run, no dialog, not in the fullscreen video window, and playback stopped for at least 2 minutes
+- idle repository check every 4 h (UpdateAddonRepos). Kodi's own daily check only waits while the fullscreen video WINDOW is active, so it could fire while a video played behind a menu; checking while idle keeps every repo's last-checked time fresh, so Kodi's own check stays in the future
+- FIXED zip-installed RLSBB+ never updating from the repository: Kodi gives an add-on installed from a zip an empty origin and only checks empty-origin add-ons against Kodi's OFFICIAL repositories. The origin is now set to repository.rlsbbplus (what Kodi itself writes for a repository install) and the "installed from zip" pin is dropped; a user's own "Auto-update: off" is left alone. Applies to plugin.video.rlsbbplus and script.rbbtrigger only
+- a box without repository.rlsbbplus gets it installed from the feed (https only, zip checked: only repository.rlsbbplus/ paths, addon.xml must point at this feed) and enabled; a disabled one is re-enabled
+- Kodi's add-on update mode is set to "install automatically" if it was "notify" or "never"
+- FIXED an update arriving mid-video disturbing it: Kodi restarts an add-on's service the moment the add-on is updated, and the fresh service treated the running video as a new start - it searched and switched subtitles mid-video and showed a notification. The video already playing is now adopted as-is
+- new setting TOOLS > Keep RLSBB+ updating automatically (default on); off = the module does nothing
+- verified against Kodi 21 Omega source (RepositoryUpdater.cpp OnTimeout, AddonRepos.cpp DoAddonUpdateCheck, AddonInstaller.cpp origin/pin handling, Service.cpp restart on ReInstalled)
+
 + [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - NEW artwork: the RLSBB+ (edt-labs.xyz) logo replaces the old ReleaseBB art - icon, fanart, and the Movies, TV Shows, Search, Downloads, EZTV, Settings-Tools, Set View, Next Page, Github-Help menu icons and the banner
 - addon.xml now also declares a banner (resources/icons/banner.png) and a clear logo (clearlogo.png) for skins that show them
