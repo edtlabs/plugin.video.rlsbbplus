@@ -1,3 +1,9 @@
++ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED the old icon still showing after the 2.3.8 artwork update: Kodi keys its saved images by file path and only re-checks a saved image when its last check is more than a day old (TextureDatabase.cpp, GetCachedTexture), so icon.png, fanart.jpg and resources/icons/*.png kept showing the old pictures. All artwork now lives in resources/art/ - paths Kodi has never cached - so the new images appear as soon as the update installs
+- addon.xml assets, IconPath in default.py and search.py point at resources/art/; the old copies are removed
+- repository.rlsbbplus 1.0.3: same fix for its icon (icon_rlsbbplus.png)
+- no other code changes
+
 + [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - NEW resources/lib/modules/autoupdate.py, run from the service loop, keeps RLSBB+ updating from repository.rlsbbplus and acts ONLY while the box is idle: nothing playing, no AutoPlay run, no dialog, not in the fullscreen video window, and playback stopped for at least 2 minutes
 - idle repository check every 4 h (UpdateAddonRepos). Kodi's own daily check only waits while the fullscreen video WINDOW is active, so it could fire while a video played behind a menu; checking while idle keeps every repo's last-checked time fresh, so Kodi's own check stays in the future
