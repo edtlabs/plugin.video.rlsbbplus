@@ -1216,6 +1216,43 @@ def _site_trailer_id(url):
         return None
 
 
+# SmartTube app ids, most specific first: the SmartTube-Tech fork, then the
+# stock SmartTube channels (current org.smarttube.* ids and the older
+# com.liskovsoft.* ones). Kodi's StartAndroidActivity needs the exact id of an
+# installed app; the wrong one fails with "ExceptionOccurred launching <id>".
+SMARTTUBE_PACKAGES = ('org.smarttube.tech', 'org.smarttube.stable', 'org.smarttube.beta',
+                      'com.liskovsoft.smarttubetv', 'com.liskovsoft.smarttubetv.beta')
+
+
+def _android_packages():
+    """Ids of the apps installed on this Android device (empty set elsewhere).
+
+    Kodi lists them as files under androidapp://sources/apps/
+    (AndroidAppDirectory.cpp); xbmcvfs.listdir() returns the package ids.
+    """
+    try:
+        import xbmcvfs
+        _dirs, files = xbmcvfs.listdir('androidapp://sources/apps/')
+        return set(f.strip('/') for f in files if f)
+    except Exception:
+        return set()
+
+
+def _smarttube_package():
+    """The installed SmartTube app to hand trailers to, or None."""
+    custom = (control.setting('trailer_smarttube_pkg') or '').strip()
+    if custom and custom.lower() != 'auto':
+        return custom
+    apps = _android_packages()
+    for pkg in SMARTTUBE_PACKAGES:
+        if pkg in apps:
+            return pkg
+    for pkg in sorted(apps):
+        if 'smarttube' in pkg.lower():
+            return pkg
+    return None
+
+
 def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
     try:
         if not kind:
@@ -1239,14 +1276,19 @@ def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
             control.infoDialog('Playing trailer: ' + title, NAME, ICON, 2500)
         player = (control.setting('trailer_player') or 'SmartTube').strip().lower()
         addon.log('TRAILER: playing %s via player-setting=%r' % (vid, player))
-        if 'youtube' in player:
+        sm_pkg = None if 'youtube' in player else _smarttube_package()
+        if 'youtube' not in player and not sm_pkg:
+            addon.log('TRAILER: no SmartTube app installed - playing through the YouTube addon')
+        if sm_pkg:
+            # SmartTube (Android app): ad-free, up to 4K; launches over Kodi,
+            # return to Kodi with the home/back button on the remote. The app
+            # id is detected, so SmartTube-Tech (org.smarttube.tech) works too
+            addon.log('TRAILER: launching %s' % sm_pkg)
+            xbmc.executebuiltin('Dialog.Close(all,true)')
+            xbmc.executebuiltin('StartAndroidActivity("%s","android.intent.action.VIEW","","https://www.youtube.com/watch?v=%s")' % (sm_pkg, vid))
+        else:
             # in-Kodi playback through the official YouTube addon
             xbmc.executebuiltin('PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % vid)
-        else:
-            # SmartTube (Android app): ad-free, up to 4K; launches over Kodi,
-            # return to Kodi with the home/back button on the remote
-            xbmc.executebuiltin('Dialog.Close(all,true)')
-            xbmc.executebuiltin('StartAndroidActivity("org.smarttube.stable","android.intent.action.VIEW","","https://www.youtube.com/watch?v=%s")' % vid)
     except BaseException:
         if show_dialog:
             control.infoDialog('Trailer lookup failed', NAME, ICON, 4000)
