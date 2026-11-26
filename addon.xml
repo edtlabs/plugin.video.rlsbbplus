@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.9" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.10" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,10 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- the new RLSBB+ icon, fanart and menu icons now show straight away: the artwork moved to resources/art/, so Kodi no longer serves its saved copies of the old images (it only re-checks a saved image once a day)
+
++ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - RLSBB+ now keeps itself updating from the RLSBB+ Repository, and only while nothing is playing: a video is never interrupted by an update
 - a box that got RLSBB+ from a zip is switched over to repository updates automatically (Kodi never updated zip installs from a private repository)
 - an update arriving mid-video no longer reloads that video's subtitles or shows a popup
@@ -148,10 +151,10 @@
 - fix search function for EZTV
 - fix encoding issues</news>
     <assets>
-        <icon>icon.png</icon>
-        <fanart>fanart.jpg</fanart>
-        <banner>resources/icons/banner.png</banner>
-        <clearlogo>clearlogo.png</clearlogo>
+        <icon>resources/art/icon.png</icon>
+        <fanart>resources/art/fanart.jpg</fanart>
+        <banner>resources/art/banner.png</banner>
+        <clearlogo>resources/art/clearlogo.png</clearlogo>
     </assets>
   </extension>
 </addon>
