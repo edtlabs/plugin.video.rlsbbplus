@@ -1,3 +1,8 @@
++ [B][COLOR lime]2.3.11[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED trailers never opening: the SmartTube hand-off was hard-wired to the stock app id org.smarttube.stable. The X88Pro has SmartTube-Tech (org.smarttube.tech), so every trailer ended in "StartActivity: ExceptionOccurred launching org.smarttube.stable" right after the "Playing trailer" notice (box log, 26 Nov)
+- the installed SmartTube app is now detected from Kodi's Android app list (androidapp://sources/apps/): SmartTube-Tech first, then stock SmartTube (org.smarttube.stable/.beta, older com.liskovsoft.smarttubetv ids), then any app id containing "smarttube". With none installed, trailers play through the YouTube addon instead of failing silently
+- new setting under Trailer player: SmartTube app id (default auto = detect; type an id to force one)
+
 + [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - FIXED the old icon still showing after the 2.3.8 artwork update: Kodi keys its saved images by file path and only re-checks a saved image when its last check is more than a day old (TextureDatabase.cpp, GetCachedTexture), so icon.png, fanart.jpg and resources/icons/*.png kept showing the old pictures. All artwork now lives in resources/art/ - paths Kodi has never cached - so the new images appear as soon as the update installs
 - addon.xml assets, IconPath in default.py and search.py point at resources/art/; the old copies are removed
