@@ -29,7 +29,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.10** — artwork served from resources/art (fresh paths, no stale Kodi thumbnails); 2.3.9: idle-only auto-updates from the RLSBB+ Repository (see changelog.txt); playback code as verified in 2.3.7 on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.11** — trailers detect the installed SmartTube app (SmartTube-Tech or stock); 2.3.10: artwork served from resources/art (fresh paths, no stale Kodi thumbnails); 2.3.9: idle-only auto-updates from the RLSBB+ Repository (see changelog.txt); playback code as verified in 2.3.7 on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
 (see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
