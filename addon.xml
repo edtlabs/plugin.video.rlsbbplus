@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.8" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.9" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,13 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- RLSBB+ now keeps itself updating from the RLSBB+ Repository, and only while nothing is playing: a video is never interrupted by an update
+- a box that got RLSBB+ from a zip is switched over to repository updates automatically (Kodi never updated zip installs from a private repository)
+- an update arriving mid-video no longer reloads that video's subtitles or shows a popup
+- new setting: TOOLS > Keep RLSBB+ updating automatically (on by default)
+
++ [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
 - NEW artwork: RLSBB+ (edt-labs.xyz) icon, fanart, banner, clear logo and every menu icon
 
 + [B][COLOR lime]2.3.7[/B][/COLOR] [COLOR gold](16-10-2026)[/COLOR]
