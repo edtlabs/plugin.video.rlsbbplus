@@ -29,7 +29,7 @@ both repository addons are disabled inside Kodi).
 
 ## Current version
 
-**2.3.7** — verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.8** — RLSBB+ artwork release; code unchanged from 2.3.7, which was verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
 first run copies the old add-on's settings, skip list and source memory across
 (see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
