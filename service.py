@@ -12,6 +12,10 @@
 #     does not have to wait for the next Kodi restart.
 #  3. AutoPlay cancel: the autoplay_cancel plugin route writes a flag file
 #     that the running AutoPlay loop polls every 0.5 s.
+#  4. Updates (2.3.9): keeps RLSBB+ updating from repository.rlsbbplus, and
+#     only while nothing is playing - see resources/lib/modules/autoupdate.py.
+#     If an update restarts this service mid-video, the video already
+#     playing is adopted as-is (no subtitle reload, no popup).
 
 import os
 import re
@@ -490,6 +494,27 @@ def _autoplay_recently_active():
         return False
 
 
+def _box_is_idle():
+    """Nothing playing, no AutoPlay run, no dialog, not in fullscreen video.
+
+    The add-on update check (autoupdate.py) only runs while this holds.
+    """
+    try:
+        if xbmc.Player().isPlaying():
+            return False
+        if xbmc.getCondVisibility('Window.IsActive(fullscreenvideo)'):
+            return False
+    except Exception:
+        return False
+    if _autoplay_owns_playback() or _autoplay_recently_active():
+        return False
+    if _modal_dialog_open():
+        return False
+    return True
+
+def _updates_enabled():
+    return (ADDON.getSetting('updates.manage') or 'true') == 'true'
+
 def _something_is_playing():
     try:
         return xbmc.Player().isPlayingVideo()
@@ -790,6 +815,33 @@ class RBBPlayer(xbmc.Player):
 
 
 
+def _adopt_running_playback(player):
+    """The service was (re)started while a video is already playing.
+
+    Kodi restarts an add-on's service the moment that add-on is updated, and
+    a fresh RBBPlayer would treat the running video as a new start: search
+    and switch subtitles mid-video and pop a notification. Mark what is
+    playing as already handled, so the video simply carries on.
+    """
+    try:
+        if not player.isPlayingVideo():
+            return
+        f = player.getPlayingFile() or ''
+        key = ''
+        try:
+            key = player.getVideoInfoTag().getURL() or ''
+        except Exception:
+            pass
+        for k in (key, f):
+            if k:
+                player.handled.add(k)
+        player._poll_key = f
+        player.sample_position()
+        log('started during playback - carrying on with %s, subtitles untouched'
+            % (os.path.basename(f.split('?')[0]) or 'the current video'))
+    except Exception as e:
+        log('adopt playback failed: %s' % e, xbmc.LOGWARNING)
+
 def _carry_over_profile():
     """Copy the pre-rename add-on's settings/state in (see control.py).
 
@@ -813,6 +865,13 @@ def main():
     cleanup_subtitles_cache()
     monitor = xbmc.Monitor()
     player = RBBPlayer()
+    _adopt_running_playback(player)
+    updater = None
+    try:
+        from resources.lib.modules import autoupdate
+        updater = autoupdate.Updater(_box_is_idle, _updates_enabled)
+    except Exception as e:
+        log('auto-update unavailable: %s' % e, xbmc.LOGWARNING)
     last_cleanup = time.time()
     while not monitor.waitForAbort(2):
         _note_autoplay_sighting()
@@ -827,6 +886,11 @@ def main():
         if time.time() - last_cleanup > CLEANUP_INTERVAL_S:
             cleanup_subtitles_cache()
             last_cleanup = time.time()
+        if updater is not None:
+            try:
+                updater.tick()
+            except Exception as e:
+                log('auto-update error: %s' % e, xbmc.LOGWARNING)
     log('service stopped')
 
 
