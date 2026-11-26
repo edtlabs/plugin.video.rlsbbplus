@@ -1,3 +1,8 @@
++ [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- NEW artwork: the RLSBB+ (edt-labs.xyz) logo replaces the old ReleaseBB art - icon, fanart, and the Movies, TV Shows, Search, Downloads, EZTV, Settings-Tools, Set View, Next Page, Github-Help menu icons and the banner
+- addon.xml now also declares a banner (resources/icons/banner.png) and a clear logo (clearlogo.png) for skins that show them
+- no code changes
+
 + [B][COLOR lime]2.3.7[/B][/COLOR] [COLOR gold](16-10-2026)[/COLOR]
 - FIXED every add-on screen hanging on "loading" (5+ minutes, only a Kodi restart helped) after going back to the menu or stopping during AutoPlay. Kodi runs all Python add-ons in one process and Python 3.11's import lock is shared by all of them. When Kodi gives up on a slow listing it throws SystemExit into the script ("script didn't stop in 5 seconds - let's kill it"); landing between importlib taking that lock and the try: that releases it, it leaves the lock held for good, and every later add-on run hangs on its first import. Box: 2026-10-15 08:14:05 "SystemExit ... _bootstrap line 199, in cb" then silence until the restart; 2026-10-16 04:25:30 the same, frozen until 05:01
 - both times the killed run was Kodi re-listing the AUTOPLAY folder while default.py was still importing requests and the add-on modules. default.py now answers that case first, with only sys/xbmc/xbmcplugin loaded: it closes the listing and exits in milliseconds, so there is nothing left for Kodi to kill. The full check in AutoPlay (2.3.6) still covers anything this quick test lets through
