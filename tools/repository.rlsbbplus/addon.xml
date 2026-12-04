@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="repository.rlsbbplus" name="RLSBB+ Repository" version="1.0.3" provider-name="cybertr0n">
+<addon id="repository.rlsbbplus" name="RLSBB+ Repository" version="1.0.4" provider-name="cybertr0n">
     <requires>
         <import addon="xbmc.addon" version="18.0.0"/>
     </requires>
     <extension point="xbmc.addon.repository" name="RLSBB+ Repository">
         <dir>
-            <info compressed="false">https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/addons.xml</info>
-            <checksum>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/addons.xml.md5</checksum>
-            <datadir zip="true">https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/</datadir>
+            <info compressed="false">https://edt-labs.xyz/kodi/addons.xml</info>
+            <checksum>https://edt-labs.xyz/kodi/addons.xml.md5</checksum>
+            <datadir zip="true">https://edt-labs.xyz/kodi/</datadir>
         </dir>
     </extension>
     <extension point="xbmc.addon.metadata">
         <summary>RLSBB+ update feed</summary>
-        <description>Keeps RLSBB+ and script.rbbtrigger up to date. Hosted on the project's Gitea.</description>
+        <description>Keeps RLSBB+ and script.rbbtrigger up to date. Updates are served over plain HTTPS.</description>
         <platform>all</platform>
         <license>GPL-3.0-only</license>
         <assets>

@@ -43,7 +43,7 @@ ADDONS = {  # add-on id -> git repo
 }
 REPO_SRC = HERE / "repository.rlsbbplus"
 REMOTE = "gitea"
-FEED_URL = "https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/"
+FEED_URL = "https://edt-labs.xyz/kodi/"
 VPS = "root@feed-host.invalid"
 KODI_DIR = "/var/www/edt-labs/kodi"
 VERSION_RE = re.compile(r'<addon\b[^>]*\bversion="([^"]+)"')
@@ -85,8 +85,22 @@ def build_repo_zip() -> tuple[str, str, bytes]:
     return xml, ver, buf.getvalue()
 
 
+def addons_xml(built) -> str:
+    """addons.xml as Kodi reads it: each add-on's metadata block, one after another."""
+    xmls = [re.sub(r"^<\?xml[^>]*\?>\s*", "", xml).strip()
+            for xml, ver, data in built.values()]
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
+            + "\n".join(xmls) + "\n</addons>\n")
+
+
 def refresh_install_page(built) -> None:
-    """Install page https://edt-labs.xyz/kodi/: the current repository add-on zip."""
+    """Publish the install page and the update feed on https://edt-labs.xyz/kodi/.
+
+    The feed itself lives here, not only on the Gitea `feed` branch: Gitea's
+    raw/ URLs answer anonymous readers with a redirect to the login page, so a
+    box (and the repository add-on in it) cannot read the feed branch directly.
+    The branch stays as the versioned copy of the feed.
+    """
     rxml, rver, rdata = built["repository.rlsbbplus"]
     name = f"repository.rlsbbplus-{rver}.zip"
     index = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>EarlyDeFi.Team Kodi source</title></head>'
@@ -94,14 +108,21 @@ def refresh_install_page(built) -> None:
              f'<p>In Kodi: Add-ons &rarr; Install from zip file &rarr; this source &rarr; the zip below.</p>'
              f'<a href="{name}">{name}</a></body></html>\n')
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / name).write_bytes(rdata)
-        (Path(tmp) / "index.html").write_text(index)
+        out = Path(tmp)
+        (out / name).write_bytes(rdata)
+        (out / "index.html").write_text(index)
+        xml_text = addons_xml(built)
+        (out / "addons.xml").write_text(xml_text)
+        (out / "addons.xml.md5").write_text(hashlib.md5(xml_text.encode()).hexdigest())
+        for addon_id, (xml, ver, data) in built.items():
+            (out / addon_id).mkdir(exist_ok=True)
+            (out / addon_id / f"{addon_id}-{ver}.zip").write_bytes(data)
         subprocess.run(["ssh", "-o", "BatchMode=yes", VPS,
                         f"find {KODI_DIR} -maxdepth 1 -name 'repository.rlsbbplus-*.zip' ! -name '{name}' -delete"],
                        check=True)
-        subprocess.run(["scp", "-q", str(Path(tmp) / name), str(Path(tmp) / "index.html"), f"{VPS}:{KODI_DIR}/"],
-                       check=True)
-        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS, f"chmod 644 {KODI_DIR}/*"], check=True)
+        subprocess.run(["scp", "-q", "-r", *[str(p) for p in sorted(out.iterdir())],
+                        f"{VPS}:{KODI_DIR}/"], check=True)
+        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS, f"chmod -R a+rX {KODI_DIR}"], check=True)
 
 
 def main() -> int:
@@ -166,13 +187,10 @@ def main() -> int:
             for p in list(wt.iterdir()):
                 if p.name != ".git":
                     subprocess.run(["rm", "-rf", str(p)], check=True)
-            xmls = []
             for addon_id, (xml, ver, data) in built.items():
                 (wt / addon_id).mkdir(exist_ok=True)
                 (wt / addon_id / f"{addon_id}-{ver}.zip").write_bytes(data)
-                xmls.append(re.sub(r"^<\?xml[^>]*\?>\s*", "", xml).strip())
-            addons = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
-                      + "\n".join(xmls) + "\n</addons>\n")
+            addons = addons_xml(built)
             (wt / "addons.xml").write_text(addons)
             (wt / "addons.xml.md5").write_text(hashlib.md5(addons.encode()).hexdigest())
             git(wt, "add", "-A")
