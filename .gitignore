@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 *.pyo
 .DS_Store
+
+# agent/tooling config must never be committed (AGENTS.md)
+.*/
+.trail/

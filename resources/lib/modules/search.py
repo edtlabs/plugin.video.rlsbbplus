@@ -38,11 +38,33 @@ FANART = ADDON.getAddonInfo('fanart')
 ICON = ADDON.getAddonInfo('icon')
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
-IconPath = control.addonPath + "/resources/icons/"
+IconPath = control.addonPath + "/resources/art/"
 base = control.setting('domain')
 BASE_URL = 'http://{}'.format(base.lower())
 OLD_URL = 'http://old3.proxybb.com/'
 search_url = 'http://search.{}/'.format(base.lower())
+
+# The site search returns every kind of post it has: scene releases, TV
+# episodes, season packs - and newspapers, magazines and audiobooks, which
+# carry no video sources at all. A movie's excerpt has an IMDb link; a TV
+# episode's never does, so keying on IMDb alone (as this used to) silently
+# threw away every episode: "tupac tapes" came back from the search API with
+# S01E05 in it and the add-on showed an empty folder. Accept anything that
+# looks like a video release - an IMDb link, an SxxExx/season marker or a
+# release quality/source token - and nothing else.
+_VIDEO_RELEASE_RE = re.compile(
+    r'(\bS\d{1,2}(?:E\d{1,2})?\b'
+    r'|\b(?:480|540|720|1080)[pi]\b'
+    r'|\b(?:2160p|4k|uhd)\b'
+    r'|\b(?:blu-?ray|bdrip|brrip|web-?dl|webrip|hdtv|dvdrip|remux|x26[45]|h26[45]|hevc)\b)',
+    re.IGNORECASE)
+
+
+def _is_wanted(title, content):
+    if 'imdb.com/title' in (content or ''):
+        return True
+    return bool(_VIDEO_RELEASE_RE.search(clear_Title('%s' % (title or ''))))
+
 
 try:
     from sqlite3 import dbapi2 as database
@@ -85,9 +107,8 @@ def Search_bb(url):
                 html = client.request(url, headers=headers)
                 posts = json.loads(html)['results']
                 posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+                posts = [i for i in posts if _is_wanted(i[1], i[2])]
                 for movieUrl, title, infos, domain in posts:
-                    if not 'imdb.com/title' in infos:
-                        continue
                     base = BASE_URL if 'old' not in domain else OLD_URL
                     movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
                     title = title.encode('utf-8')
@@ -114,7 +135,10 @@ def Search_bb(url):
                     title = six.ensure_str(title, 'utf-8')
                     name = '[B][COLORgold]{0}[/COLOR][/B]'.format(title)
 
-                    mode = 'GetPack' if re.search(r'\s+S\d+\s+', name) else 'GetLinks'
+                    # GetPack has no handler any more (its scraper is gone and
+                    # the dispatcher never calls it), so it must not be
+                    # selected: a season-pack-shaped name became a dead entry.
+                    mode = 'GetLinks'
                     addon.add_directory(
                         {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                         {'title': name, 'plot': desc},
@@ -127,6 +151,11 @@ def Search_bb(url):
                         img=img, fanart=fan)
 
                 # if 'olderEntries' in ref_html:
+                if not posts:
+                    control.infoDialog('[COLOR gold]No results for "%s"[/COLOR]' % term, NAME, ICON, 5000)
+                    control.content(int(sys.argv[1]), 'videos')
+                    control.directory(int(sys.argv[1]))
+                    return
                 pindex = int(re.search('pindex=(\d+)&', url).group(1)) + 1
                 np_url = re.sub(r'&pindex=\d+&', '&pindex={0}&'.format(pindex), url)
                 rand = random.randint(33333333333333333, 99999999999999999)
@@ -150,6 +179,7 @@ def Search_bb(url):
         # xbmc.log('NEXT HTMLLLLL: {}'.format(html))
         posts = json.loads(html)['results']
         posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+        posts = [i for i in posts if _is_wanted(i[1], i[2])]
         for movieUrl, title, infos, domain in posts:
             base = BASE_URL if 'old' not in domain else OLD_URL
             movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
@@ -173,7 +203,9 @@ def Search_bb(url):
 
             desc = Sinopsis(desc)
             name = '[B][COLORgold]{0}[/COLOR][/B]'.format(title)
-            mode = 'GetPack' if re.search(r'\s+S\d+\s+', name) else 'GetLinks'
+            # GetPack has no handler any more: a season-pack-shaped name used
+            # to become a dead entry instead of opening the release page.
+            mode = 'GetLinks'
             addon.add_directory(
                 {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                 {'title': name, 'plot': desc},
@@ -186,6 +218,11 @@ def Search_bb(url):
                 img=img, fanart=fan)
 
         # if 'olderEntries' in ref_html:
+        if not posts:
+            control.infoDialog('[COLOR gold]No results found[/COLOR]', NAME, ICON, 5000)
+            control.content(int(sys.argv[1]), 'videos')
+            control.directory(int(sys.argv[1]))
+            return
         pindex = int(re.search('pindex=(\d+)&', url).groups()[0]) + 1
         np_url = re.sub('&pindex=\d+&', '&pindex={0}&'.format(pindex), url)
         rand = random.randint(33333333333333333, 99999999999999999)
@@ -208,6 +245,7 @@ def Search_bb(url):
             html = client.request(s_url, headers=headers)
             posts = json.loads(html)['results']
             posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+            posts = [i for i in posts if _is_wanted(i[1], i[2])]
             for movieUrl, title, infos, domain in posts:
                 base = BASE_URL if 'old' not in domain else OLD_URL
                 movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
@@ -232,7 +270,9 @@ def Search_bb(url):
                 desc = Sinopsis(desc)
                 name = '[B][COLORgold]{0}[/COLOR][/B]'.format(title)
 
-                mode = 'GetPack' if re.search(r'\s+S\d+\s+', name) else 'GetLinks'
+                # GetPack has no handler any more: a season-pack-shaped name
+                # used to become a dead entry instead of opening the release.
+                mode = 'GetLinks'
                 addon.add_directory(
                     {'mode': mode, 'url': movieUrl, 'img': img, 'plot': desc},
                     {'title': name, 'plot': desc},
@@ -244,6 +284,11 @@ def Search_bb(url):
                       'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=setviews)',)],
                     img=img, fanart=fan)
 
+            if not posts:
+                control.infoDialog('[COLOR gold]No results found[/COLOR]', NAME, ICON, 5000)
+                control.content(int(sys.argv[1]), 'videos')
+                control.directory(int(sys.argv[1]))
+                return
             pindex = int(re.search('pindex=(\d+)&', s_url).groups()[0]) + 1
             np_url = re.sub('&pindex=\d+&', '&pindex={0}&'.format(pindex), s_url)
             rand = random.randint(33333333333333333, 99999999999999999)

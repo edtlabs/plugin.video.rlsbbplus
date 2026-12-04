@@ -46,7 +46,9 @@
         <setting id="clearcache" type="action" label="Clear Cache" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)" />
         <setting id="resetviews" type="action" label="Reset View-Types" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=del_views)" />
         <setting id="forceupdate" type="action" label="Force Update" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=forceupdate)" />
+        <setting id="updates.manage" type="bool" label="Keep RLSBB+ updating automatically (only while nothing plays)" default="true" />
         <setting id="trailer_player" type="labelenum" label="Trailer player" values="SmartTube,YouTube addon" default="SmartTube"/>
+        <setting id="trailer_smarttube_pkg" type="text" label="SmartTube app id (auto = detect)" default="auto" visible="eq(-1,0)"/>
     </category>
     <category label="SUBTITLES / AUTOPLAY">
         <setting type="lsep" label="Auto-Subtitles" />

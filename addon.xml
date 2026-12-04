@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.7" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.12" name="RLSBB+" provider-name="cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,29 @@
     <source>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</source>
     <website>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</website>
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.7[/B][/COLOR] [COLOR gold](16-10-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.12[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
+- FIXED search finding nothing for a TV show that is on the site: results were kept only when the post carried an imdb.com/title link, which a TV episode never does. Episodes and season packs are kept now; newspapers and magazines still drop out
+- FIXED a search result whose post the site has deleted opening the front page's links as its sources - it now says the release is gone and lists nothing
+- FIXED season-pack-shaped results being sent to the removed GetPack mode (nothing happened when clicked); a search with no usable results now says so
+- restored the OpenSubtitles placeholder guard in service.py: the 26-11 releases replaced that file and the guard had only ever been hand-deployed to the box, so the "Become a VIP Member" advert could again be cached and attached over a working subtitle
+
++ [B][COLOR lime]2.3.11[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED trailers not playing: RLSBB+ always sent them to the stock SmartTube app (org.smarttube.stable), and on a box with a different SmartTube build - like SmartTube-Tech (org.smarttube.tech) - Kodi could not launch it. The installed SmartTube app is now detected; with none installed, trailers play through the YouTube addon instead
+- new setting under the trailer player: SmartTube app id (auto = detect)
+
++ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- the new RLSBB+ icon, fanart and menu icons now show straight away: the artwork moved to resources/art/, so Kodi no longer serves its saved copies of the old images (it only re-checks a saved image once a day)
+
++ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- RLSBB+ now keeps itself updating from the RLSBB+ Repository, and only while nothing is playing: a video is never interrupted by an update
+- a box that got RLSBB+ from a zip is switched over to repository updates automatically (Kodi never updated zip installs from a private repository)
+- an update arriving mid-video no longer reloads that video's subtitles or shows a popup
+- new setting: TOOLS > Keep RLSBB+ updating automatically (on by default)
+
++ [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- NEW artwork: RLSBB+ (edt-labs.xyz) icon, fanart, banner, clear logo and every menu icon
+
++ [B][COLOR lime]2.3.7[/B][/COLOR] [COLOR gold](16-10-2026)[/COLOR]
 - FIXED Kodi freezing on "loading" after going back to the menu or stopping during AutoPlay: Kodi re-opened the AUTOPLAY folder, the add-on was killed while still loading, and that left Python in Kodi locked until a restart. That case is now answered instantly, before anything loads
 
 + [B][COLOR lime]2.3.6[/B][/COLOR] [COLOR gold](15-10-2026)[/COLOR]
@@ -139,8 +161,10 @@
 - fix search function for EZTV
 - fix encoding issues</news>
     <assets>
-        <icon>icon.png</icon>
-        <fanart>fanart.jpg</fanart>
+        <icon>resources/art/icon.png</icon>
+        <fanart>resources/art/fanart.jpg</fanart>
+        <banner>resources/art/banner.png</banner>
+        <clearlogo>resources/art/clearlogo.png</clearlogo>
     </assets>
   </extension>
 </addon>

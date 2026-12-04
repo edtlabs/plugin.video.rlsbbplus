@@ -1,3 +1,39 @@
++ [B][COLOR lime]2.3.12[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
+- FIXED search returning nothing for a TV show that is on the site. "tupac tapes" came back from the site's own search API with S01E05 and the S01E01-E04 pack, and the add-on showed an empty folder: the result list was filtered with one rule - keep a post only if its excerpt carries an imdb.com/title link - and a TV episode never has one, so every episode and season pack was thrown away
+- a result is now kept when it has an IMDb link OR looks like a video release: an SxxExx or S01 season marker, 480p/540p/720p/1080p/2160p/4K, or a source tag (WEB-DL, WEBRip, BluRay, BDRip, HDTV, DVDRip, REMUX, x264/x265, HEVC). Newspapers, magazines and audiobooks still drop out; the same rule now applies on the next page and to a saved search, which used to filter differently
+- FIXED a search result whose post the site has deleted opening a folder of links scraped from the front page. A deleted post is not a 404: rlsbb redirects it to the homepage, which returns a normal 200 with ~96 KB, so the release looked reachable and the front page's own links (archive.org, scenerules.org) were listed as its sources - seen on the Tupac E01-E04 pack, 2026-12-04. An article page always carries its own slug (canonical link and title) and an <article> element; the front page has none of the three, so the release now stops before AUTOPLAY and says "This release is gone from the site"
+- FIXED a season-pack-shaped result ("... S01 1080p ...") being routed to mode GetPack, whose scraper and dispatcher entry were removed earlier, so clicking it did nothing at all. Both the search results and the tv-packs category listings open through GetLinks now
+- a search with no usable results says so ("No results for ...") instead of showing a folder whose only entry is "Next Page"
+- restored the OpenSubtitles placeholder guard in service.py. It was hand-deployed to the box on 2026-11-15, never committed, and the 2.3.9-2.3.11 releases replaced service.py on 26-11 - so the one-cue "Become OpenSubtitles.org VIP Member" advert could again be written to the cache and attached over a working subtitle. A downloaded file with the advert markers or fewer than 5 cues is now refused and the current subtitle is kept
+- the search and deleted-release fixes are what ran on the Test-Box as a hand-installed hotfix on 2026-12-04 (verified there: search for "tupac tapes" lists S01E05, that page opens 33 sources, the dead E01-E04 URL returns nothing and logs "is gone")
+- regression tests: test_search_filter.py, test_gone_release.py
+
++ [B][COLOR lime]2.3.11[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED trailers never opening: the SmartTube hand-off was hard-wired to the stock app id org.smarttube.stable. The X88Pro has SmartTube-Tech (org.smarttube.tech), so every trailer ended in "StartActivity: ExceptionOccurred launching org.smarttube.stable" right after the "Playing trailer" notice (box log, 26 Nov)
+- the installed SmartTube app is now detected from Kodi's Android app list (androidapp://sources/apps/): SmartTube-Tech first, then stock SmartTube (org.smarttube.stable/.beta, older com.liskovsoft.smarttubetv ids), then any app id containing "smarttube". With none installed, trailers play through the YouTube addon instead of failing silently
+- new setting under Trailer player: SmartTube app id (default auto = detect; type an id to force one)
+
++ [B][COLOR lime]2.3.10[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- FIXED the old icon still showing after the 2.3.8 artwork update: Kodi keys its saved images by file path and only re-checks a saved image when its last check is more than a day old (TextureDatabase.cpp, GetCachedTexture), so icon.png, fanart.jpg and resources/icons/*.png kept showing the old pictures. All artwork now lives in resources/art/ - paths Kodi has never cached - so the new images appear as soon as the update installs
+- addon.xml assets, IconPath in default.py and search.py point at resources/art/; the old copies are removed
+- repository.rlsbbplus 1.0.3: same fix for its icon (icon_rlsbbplus.png)
+- no other code changes
+
++ [B][COLOR lime]2.3.9[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- NEW resources/lib/modules/autoupdate.py, run from the service loop, keeps RLSBB+ updating from repository.rlsbbplus and acts ONLY while the box is idle: nothing playing, no AutoPlay run, no dialog, not in the fullscreen video window, and playback stopped for at least 2 minutes
+- idle repository check every 4 h (UpdateAddonRepos). Kodi's own daily check only waits while the fullscreen video WINDOW is active, so it could fire while a video played behind a menu; checking while idle keeps every repo's last-checked time fresh, so Kodi's own check stays in the future
+- FIXED zip-installed RLSBB+ never updating from the repository: Kodi gives an add-on installed from a zip an empty origin and only checks empty-origin add-ons against Kodi's OFFICIAL repositories. The origin is now set to repository.rlsbbplus (what Kodi itself writes for a repository install) and the "installed from zip" pin is dropped; a user's own "Auto-update: off" is left alone. Applies to plugin.video.rlsbbplus and script.rbbtrigger only
+- a box without repository.rlsbbplus gets it installed from the feed (https only, zip checked: only repository.rlsbbplus/ paths, addon.xml must point at this feed) and enabled; a disabled one is re-enabled
+- Kodi's add-on update mode is set to "install automatically" if it was "notify" or "never"
+- FIXED an update arriving mid-video disturbing it: Kodi restarts an add-on's service the moment the add-on is updated, and the fresh service treated the running video as a new start - it searched and switched subtitles mid-video and showed a notification. The video already playing is now adopted as-is
+- new setting TOOLS > Keep RLSBB+ updating automatically (default on); off = the module does nothing
+- verified against Kodi 21 Omega source (RepositoryUpdater.cpp OnTimeout, AddonRepos.cpp DoAddonUpdateCheck, AddonInstaller.cpp origin/pin handling, Service.cpp restart on ReInstalled)
+
++ [B][COLOR lime]2.3.8[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
+- NEW artwork: the RLSBB+ (edt-labs.xyz) logo replaces the old ReleaseBB art - icon, fanart, and the Movies, TV Shows, Search, Downloads, EZTV, Settings-Tools, Set View, Next Page, Github-Help menu icons and the banner
+- addon.xml now also declares a banner (resources/icons/banner.png) and a clear logo (clearlogo.png) for skins that show them
+- no code changes
+
 + [B][COLOR lime]2.3.7[/B][/COLOR] [COLOR gold](16-10-2026)[/COLOR]
 - FIXED every add-on screen hanging on "loading" (5+ minutes, only a Kodi restart helped) after going back to the menu or stopping during AutoPlay. Kodi runs all Python add-ons in one process and Python 3.11's import lock is shared by all of them. When Kodi gives up on a slow listing it throws SystemExit into the script ("script didn't stop in 5 seconds - let's kill it"); landing between importlib taking that lock and the try: that releases it, it leaves the lock held for good, and every later add-on run hangs on its first import. Box: 2026-10-15 08:14:05 "SystemExit ... _bootstrap line 199, in cb" then silence until the restart; 2026-10-16 04:25:30 the same, frozen until 05:01
 - both times the killed run was Kodi re-listing the AUTOPLAY folder while default.py was still importing requests and the add-on modules. default.py now answers that case first, with only sys/xbmc/xbmcplugin loaded: it closes the listing and exits in milliseconds, so there is nothing left for Kodi to kill. The full check in AutoPlay (2.3.6) still covers anything this quick test lets through

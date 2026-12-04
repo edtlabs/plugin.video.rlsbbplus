@@ -155,7 +155,7 @@ ICON = ADDON.getAddonInfo('icon')
 
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
-IconPath = control.addonPath + "/resources/icons/"
+IconPath = control.addonPath + "/resources/art/"
 BANNER = IconPath + "banner.png"
 base = control.setting('domain')
 BASE_URL = 'http://%s' % base.lower()
@@ -361,7 +361,9 @@ def GetTitles(section, url, startPage='1', numOfPages='1'):  # Get Movie Titles
                 desc = Sinopsis(desc)
                 raw_name = name
                 name = '[B][COLORgold]{0}[/COLOR][/B]'.format(name)
-                mode = 'GetPack' if 'tv-packs' in url else 'GetLinks'
+                # GetPack is gone (scraper and dispatcher entry removed); its
+                # listings came out as entries that did nothing when clicked.
+                mode = 'GetLinks'
                 # section may be absent on the Next-Page call (older dirs never passed it)
                 kind = 'tv' if ('tv' in str(section) or 'tv-packs' in str(url)) else 'movie'
                 cm = [_trailer_cm(raw_name, kind, None, movieUrl)] + allfun
@@ -647,6 +649,41 @@ def read_release_cache(url):
         return None
 
 
+def _is_gone_page(html, release_url):
+    """True when the site answered with its front page instead of the article.
+
+    A deleted post does not 404: rlsbb redirects it to the homepage, which
+    arrives as a normal 200 with ~96 KB of HTML, so nothing downstream noticed.
+    The deleted Tupac E01-E04 pack (2026-12-04) opened a folder listing two
+    links off the front page (archive.org, scenerules.org) as if they were its
+    sources. An article page always carries its own slug - in the canonical
+    link and in the title - and an <article> element; the front page has none
+    of the three.
+    """
+    try:
+        if not html:
+            return False
+        # only the path segment counts: a bare site root is not a release
+        parts = re.sub(r'^[a-z]+://', '', release_url.split('?')[0].split('#')[0])
+        parts = parts.rstrip('/').split('/')
+        if len(parts) < 2:
+            return False
+        slug = parts[-1]
+        if slug.endswith('.html'):
+            slug = slug[:-5]
+        slug = slug.lower()
+        if not slug:
+            return False
+        low = str(html).lower()
+        if slug in low or '<article' in low:
+            return False
+        if re.search(r'rel=["\']canonical', low):
+            return False
+        return True
+    except BaseException:
+        return False
+
+
 def write_release_cache(url, html):
     """Persist fetched article HTML so re-opening is instant and still works
     while the site is down (with a plain, minimal comment).
@@ -918,6 +955,24 @@ def GetLinks(section, url, img, plot):  # Get Links
         # returns just the post summary, which is why listings showed a dozen
         # links instead of the page full the site actually has.
         html = read_release_cache(url) or cloudflare_mode(url)
+        if html and _is_gone_page(html, url):
+            # The site answers a deleted post with its front page: say so
+            # plainly instead of listing that page's links as this release's
+            # sources (and instead of caching it - write_release_cache below
+            # is never reached).
+            addon.log('RLSBB+: %s is gone - the site answered with its homepage' % url)
+            try:
+                path = _release_cache_path(url)
+                if os.path.isfile(path):
+                    os.remove(path)
+            except BaseException:
+                pass
+            control.infoDialog('[COLOR red]This release is gone from the site[/COLOR]  '
+                               '[COLOR gold](pick another upload)[/COLOR]',
+                               NAME, ICON, 6000)
+            control.content(int(sys.argv[1]), 'videos')
+            control.directory(int(sys.argv[1]))
+            return
         if html:
             write_release_cache(url, html)
         # keep the release page URL: the loop below shadows 'url' with each
@@ -1216,6 +1271,43 @@ def _site_trailer_id(url):
         return None
 
 
+# SmartTube app ids, most specific first: the SmartTube-Tech fork, then the
+# stock SmartTube channels (current org.smarttube.* ids and the older
+# com.liskovsoft.* ones). Kodi's StartAndroidActivity needs the exact id of an
+# installed app; the wrong one fails with "ExceptionOccurred launching <id>".
+SMARTTUBE_PACKAGES = ('org.smarttube.tech', 'org.smarttube.stable', 'org.smarttube.beta',
+                      'com.liskovsoft.smarttubetv', 'com.liskovsoft.smarttubetv.beta')
+
+
+def _android_packages():
+    """Ids of the apps installed on this Android device (empty set elsewhere).
+
+    Kodi lists them as files under androidapp://sources/apps/
+    (AndroidAppDirectory.cpp); xbmcvfs.listdir() returns the package ids.
+    """
+    try:
+        import xbmcvfs
+        _dirs, files = xbmcvfs.listdir('androidapp://sources/apps/')
+        return set(f.strip('/') for f in files if f)
+    except Exception:
+        return set()
+
+
+def _smarttube_package():
+    """The installed SmartTube app to hand trailers to, or None."""
+    custom = (control.setting('trailer_smarttube_pkg') or '').strip()
+    if custom and custom.lower() != 'auto':
+        return custom
+    apps = _android_packages()
+    for pkg in SMARTTUBE_PACKAGES:
+        if pkg in apps:
+            return pkg
+    for pkg in sorted(apps):
+        if 'smarttube' in pkg.lower():
+            return pkg
+    return None
+
+
 def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
     try:
         if not kind:
@@ -1239,14 +1331,19 @@ def resolve_trailer(name, year=None, kind=None, show_dialog=True, url=None):
             control.infoDialog('Playing trailer: ' + title, NAME, ICON, 2500)
         player = (control.setting('trailer_player') or 'SmartTube').strip().lower()
         addon.log('TRAILER: playing %s via player-setting=%r' % (vid, player))
-        if 'youtube' in player:
+        sm_pkg = None if 'youtube' in player else _smarttube_package()
+        if 'youtube' not in player and not sm_pkg:
+            addon.log('TRAILER: no SmartTube app installed - playing through the YouTube addon')
+        if sm_pkg:
+            # SmartTube (Android app): ad-free, up to 4K; launches over Kodi,
+            # return to Kodi with the home/back button on the remote. The app
+            # id is detected, so SmartTube-Tech (org.smarttube.tech) works too
+            addon.log('TRAILER: launching %s' % sm_pkg)
+            xbmc.executebuiltin('Dialog.Close(all,true)')
+            xbmc.executebuiltin('StartAndroidActivity("%s","android.intent.action.VIEW","","https://www.youtube.com/watch?v=%s")' % (sm_pkg, vid))
+        else:
             # in-Kodi playback through the official YouTube addon
             xbmc.executebuiltin('PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % vid)
-        else:
-            # SmartTube (Android app): ad-free, up to 4K; launches over Kodi,
-            # return to Kodi with the home/back button on the remote
-            xbmc.executebuiltin('Dialog.Close(all,true)')
-            xbmc.executebuiltin('StartAndroidActivity("org.smarttube.stable","android.intent.action.VIEW","","https://www.youtube.com/watch?v=%s")' % vid)
     except BaseException:
         if show_dialog:
             control.infoDialog('Trailer lookup failed', NAME, ICON, 4000)
