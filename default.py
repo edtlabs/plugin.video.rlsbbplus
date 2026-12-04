@@ -60,6 +60,7 @@ import threading
 import random
 from resources.lib.modules import client
 from resources.lib.modules import control
+from resources.lib.modules import mirrors
 from resources.lib.modules import cache
 from resources.lib.modules import search
 from resources.lib.modules import view
@@ -157,8 +158,16 @@ NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
 IconPath = control.addonPath + "/resources/art/"
 BANNER = IconPath + "banner.png"
-base = control.setting('domain')
-BASE_URL = 'http://%s' % base.lower()
+
+
+def site():
+    """The rlsbb origin to build links with: whichever domain answers.
+
+    Resolved once here instead of reading the setting at every call site, so
+    the main menu, categories, listings and release pages all follow the
+    domain mirrors.get() last got an answer from.
+    """
+    return mirrors.origin()
 
 tested_links = []
 allfun = [
@@ -236,8 +245,8 @@ def downloads_root():
 
 def Categories(section):  # categories
     sec = r'/category/%s' % section
-    #html = response_html(BASE_URL, '96')
-    html = cloudflare_mode(BASE_URL)
+    #html = response_html(site(), '96')
+    html = cloudflare_mode(site())
     match = []
     if html:
         try:
@@ -254,9 +263,9 @@ def Categories(section):  # categories
     items = [(i[0], i[1]) for i in items if sec in i[1] and not 'RSS' in i[0]]
     img = IconPath + 'movies.png' if 'movies' in section else IconPath + 'tv_shows.png'
     if 'movie' in section:
-        addon.add_directory({'mode': 'recom', 'url': BASE_URL}, {'title': control.lang(32038).encode('utf-8')},
+        addon.add_directory({'mode': 'recom', 'url': site()}, {'title': control.lang(32038).encode('utf-8')},
                             allfun, img=img, fanart=FANART)
-        addon.add_directory({'mode': 'foreign', 'url': BASE_URL}, {'title': '[B][COLORgold]Foreign Movies[/COLOR][/B]'},
+        addon.add_directory({'mode': 'foreign', 'url': site()}, {'title': '[B][COLORgold]Foreign Movies[/COLOR][/B]'},
                             allfun, img=img, fanart=FANART)
     for title, link in items:
         title = '[B][COLORgold]{0}[/COLOR][/B]'.format(title)
@@ -277,7 +286,7 @@ def foreign_movies(url):
              ('OLD', 'category/foreign-movies/f-old-foreign-movies/')]
     for title, link in items:
         title = '[B][COLORgold]{0}[/COLOR][/B]'.format(title)
-        addon.add_directory({'mode': 'GetTitles', 'section': section, 'url': BASE_URL + link,
+        addon.add_directory({'mode': 'GetTitles', 'section': section, 'url': site() + link,
                              'startPage': '1', 'numOfPages': '2'}, {'title': title}, allfun,
                             img=IconPath + 'movies.png', fanart=FANART)
     control.content(int(sys.argv[1]), 'addons')
@@ -294,7 +303,7 @@ def recommended_movies(url):
         items = re.findall(pattern, r, re.DOTALL)
 
         for item in items:
-            movieUrl = urljoin(BASE_URL, item[0]) if not item[0].startswith('http') else item[0]
+            movieUrl = urljoin(site(), item[0]) if not item[0].startswith('http') else item[0]
             # Extract title from URL (last part before trailing slash)
             name = movieUrl.rstrip('/').split('/')[-1]
             # Clean up title (replace hyphens with spaces, etc.)
@@ -607,6 +616,22 @@ def _is_thin_excerpt(html):
         return True
 
 
+def _is_site_page(body):
+    """True when this is a page the scrapers can actually use.
+
+    A dead domain does not have to fail: releasebb.net answers 200 on every
+    path with a 5.6 KB "Redirecting..." shell, which used to look like a
+    working site and leave the category empty. Every page this add-on scrapes
+    is either an article (<article>, ~130 KB) or a front/category listing
+    (categories-2, ~180 KB); neither marker and under the article-size floor
+    means it is not the site.
+    """
+    body = str(body or '')
+    if len(body) >= MIN_USABLE_PAGE_BYTES:
+        return True
+    return '<article' in body or 'categories-2' in body
+
+
 def read_release_cache(url):
     """Cached article HTML for this release, or None when missing/expired.
 
@@ -760,7 +785,7 @@ def links_from_feed(url, section=None):
     slug = _slug_from_url(url)
     if not slug:
         return None
-    base = BASE_URL.rstrip('/')
+    base = site().rstrip('/')
     feeds = ['%s/feed/' % base]
     if section in ('movies', 'tv-shows'):
         feeds.insert(0, '%s/category/%s/feed/' % (base, section))
@@ -1126,20 +1151,19 @@ def cloudflare_mode(url, timeout='60', attempts=2):
     intermittently returns 502; both look like "no response" to the client.
     The default client timeout is 20s, which is shorter than the site's own
     latency, so a slow-but-working page used to fail every time.
+
+    The domain is not this function's problem: mirrors.get() asks the domain
+    that last answered and, when that one stops answering, the site's other
+    domains - so a site URL built on a dead domain still loads. A URL that is
+    not the site's (a hoster probe) is fetched as it is. `_is_site_page` is what
+    makes a parked "Redirecting..." domain count as down instead of empty.
     """
     headers = {'User-Agent': client.randomagent()}
-    result = None
-    for attempt in range(1, attempts + 1):
-        result = client.request(url, headers=headers, timeout=timeout)
-        if result:
-            break
-        addon.log('RLSBB+: attempt %d/%d no response from %s' % (attempt, attempts, url))
-        if attempt < attempts:
-            # transient network/site failure: brief pause, then retry
-            time.sleep(2 * attempt)
+    result = mirrors.get(url, headers=headers, timeout=timeout, attempts=attempts,
+                         accept=_is_site_page)
     if not result:
         # still unreachable: degrade gracefully instead of crashing the listing
-        addon.log('RLSBB+: site unreachable (no response from %s)' % url)
+        addon.log('RLSBB+: site unreachable (no answer for %s)' % url)
         return ''
     result = six.ensure_text(result, encoding='utf-8', errors='ignore')
     # from cloudscraper2 import CloudScraper

@@ -25,6 +25,7 @@ import re
 from resources.lib.modules import control
 from resources.lib.modules import cache
 from resources.lib.modules import client
+from resources.lib.modules import mirrors
 from resources.lib.modules import view
 from t0mm0.common.addon import Addon
 import six
@@ -39,10 +40,7 @@ ICON = ADDON.getAddonInfo('icon')
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
 IconPath = control.addonPath + "/resources/art/"
-base = control.setting('domain')
-BASE_URL = 'http://{}'.format(base.lower())
 OLD_URL = 'http://old3.proxybb.com/'
-search_url = 'http://search.{}/'.format(base.lower())
 
 # The site search returns every kind of post it has: scene releases, TV
 # episodes, season packs - and newspapers, magazines and audiobooks, which
@@ -66,6 +64,30 @@ def _is_wanted(title, content):
     return bool(_VIDEO_RELEASE_RE.search(clear_Title('%s' % (title or ''))))
 
 
+def _results_json(body):
+    """The results list in a search-API answer, or None when it is not one."""
+    try:
+        results = json.loads(body)['results']
+    except BaseException:
+        return None
+    return results if isinstance(results, list) else None
+
+
+def _search_results(url, headers=None):
+    """Fetch the search API from whichever site domain answers.
+
+    mirrors.get() owns the domain fallback (and its retries); the `accept`
+    here is what makes a parking page or a JSON error count as "that domain is
+    down". Returns (results, source_url) for the domain that answered, or
+    (None, None) when none did. An empty result list is a real answer.
+    """
+    body = mirrors.get(url, headers=headers, timeout='20',
+                       accept=lambda b: _results_json(b) is not None)
+    if body is None:
+        return None, None
+    return _results_json(body), mirrors.rewrite(url, mirrors.current())
+
+
 try:
     from sqlite3 import dbapi2 as database
 except ImportError:
@@ -73,6 +95,9 @@ except ImportError:
 
 
 def Search_bb(url):
+    # the search host of whichever domain answers; mirrors.get() moves it to
+    # another domain if this one stops answering.
+    search_url = 'http://search.%s/' % mirrors.current()
     if 'new' == url:
         keyboard = xbmc.Keyboard()
         keyboard.setHeading(control.lang(32002).encode('utf-8'))
@@ -104,12 +129,16 @@ def Search_bb(url):
                            'X-Requested-With': 'XMLHttpRequest'}
                 first = client.request(referer_link, headers=headers)
                 xbmc.sleep(10)
-                html = client.request(url, headers=headers)
-                posts = json.loads(html)['results']
-                posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+                results, url = _search_results(url, headers=headers)
+                if results is None:
+                    raise ValueError('no search domain answered')
+                # post links are built on the plain domain: only the API call
+                # lives on search.<domain>.
+                home = mirrors.origin()
+                posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
                 posts = [i for i in posts if _is_wanted(i[1], i[2])]
                 for movieUrl, title, infos, domain in posts:
-                    base = BASE_URL if 'old' not in domain else OLD_URL
+                    base = home if 'old' not in domain else OLD_URL
                     movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
                     title = title.encode('utf-8')
                     infos = infos.replace('\\', '')
@@ -175,13 +204,14 @@ def Search_bb(url):
                    'X-Requested-With': 'XMLHttpRequest'}
         first = client.request(referer_link, headers=headers)
         xbmc.sleep(10)
-        html = client.request(url, headers=headers)
-        # xbmc.log('NEXT HTMLLLLL: {}'.format(html))
-        posts = json.loads(html)['results']
-        posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+        results, url = _search_results(url, headers=headers)
+        if results is None:
+            raise ValueError('no search domain answered')
+        home = mirrors.origin()
+        posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
         posts = [i for i in posts if _is_wanted(i[1], i[2])]
         for movieUrl, title, infos, domain in posts:
-            base = BASE_URL if 'old' not in domain else OLD_URL
+            base = home if 'old' not in domain else OLD_URL
             movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
             title = six.ensure_str(title, 'utf-8')
             infos = infos.replace('\\', '')
@@ -242,12 +272,14 @@ def Search_bb(url):
             xbmc.sleep(10)
             s_url = search_url + 'Home/GetPost?phrase={0}&pindex=1&content=true&type=Simple&rad=0.{1}'
             s_url = s_url.format(url, random.randint(33333333333333333, 99999999999999999))
-            html = client.request(s_url, headers=headers)
-            posts = json.loads(html)['results']
-            posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in posts if i]
+            results, s_url = _search_results(s_url, headers=headers)
+            if results is None:
+                raise ValueError('no search domain answered')
+            home = mirrors.origin()
+            posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
             posts = [i for i in posts if _is_wanted(i[1], i[2])]
             for movieUrl, title, infos, domain in posts:
-                base = BASE_URL if 'old' not in domain else OLD_URL
+                base = home if 'old' not in domain else OLD_URL
                 movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
                 title = six.ensure_str(title, 'utf-8')
                 infos = infos.replace('\\', '')
