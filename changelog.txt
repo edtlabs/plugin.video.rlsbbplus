@@ -1,3 +1,8 @@
++ [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
+- FIXED search results whose post entry carries the domain "old" opening nothing. Every result is linked on the domain that answered the search, except these: they were sent to `http://old3.proxybb.com/<slug>`, a host that no longer resolves, so the entry looked clickable and opened an empty folder. They now use the same base as every other result - the live rlsbb domain - so the release opens normally
+- the old3 base is gone from search.py; nothing in the add-on points at proxybb.com any more
+- regression test: test_site_mirrors.py now asserts that no branch special-cases "old"
+
 + [B][COLOR lime]2.3.13[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
 - FIXED a dead domain breaking the whole add-on, not just the search: the domain picked in the settings was baked into every site URL, so the categories, the listings, the news/recommended rows and the release pages all came back empty while the search had its own workaround
 - NEW resources/lib/modules/mirrors.py is the one place that decides which rlsbb domain to use. The site answers on rlsbb.in, rlsbb.cc and rlsbb.to; the configured domain is asked first, the others only when it stops answering (DNS gone, no reply, or a parked "Redirecting..." page), and the answer is used for the rest of that run and noted in the add-on profile for 6 hours. The unblockit/releasebb names in the settings list do not serve the site any more, so they are never used as a fallback

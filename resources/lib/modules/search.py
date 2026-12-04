@@ -40,7 +40,6 @@ ICON = ADDON.getAddonInfo('icon')
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
 IconPath = control.addonPath + "/resources/art/"
-OLD_URL = 'http://old3.proxybb.com/'
 
 # The site search returns every kind of post it has: scene releases, TV
 # episodes, season packs - and newspapers, magazines and audiobooks, which
@@ -63,6 +62,11 @@ def _is_wanted(title, content):
         return True
     return bool(_VIDEO_RELEASE_RE.search(clear_Title('%s' % (title or ''))))
 
+
+# Every result is linked on the domain that answered the search. Posts whose
+# search entry says domain "old" used to be pointed at http://old3.proxybb.com/,
+# which no longer resolves, so those entries opened nothing; the release is
+# reachable on the live domain like any other post.
 
 def _results_json(body):
     """The results list in a search-API answer, or None when it is not one."""
@@ -137,8 +141,8 @@ def Search_bb(url):
                 home = mirrors.origin()
                 posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
                 posts = [i for i in posts if _is_wanted(i[1], i[2])]
-                for movieUrl, title, infos, domain in posts:
-                    base = home if 'old' not in domain else OLD_URL
+                for movieUrl, title, infos, __ in posts:
+                    base = home
                     movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
                     title = title.encode('utf-8')
                     infos = infos.replace('\\', '')
@@ -210,8 +214,8 @@ def Search_bb(url):
         home = mirrors.origin()
         posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
         posts = [i for i in posts if _is_wanted(i[1], i[2])]
-        for movieUrl, title, infos, domain in posts:
-            base = home if 'old' not in domain else OLD_URL
+        for movieUrl, title, infos, __ in posts:
+            base = home
             movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
             title = six.ensure_str(title, 'utf-8')
             infos = infos.replace('\\', '')
@@ -278,8 +282,8 @@ def Search_bb(url):
             home = mirrors.origin()
             posts = [(i['post_name'], i['post_title'], i['post_content'], i['domain']) for i in results if i]
             posts = [i for i in posts if _is_wanted(i[1], i[2])]
-            for movieUrl, title, infos, domain in posts:
-                base = home if 'old' not in domain else OLD_URL
+            for movieUrl, title, infos, __ in posts:
+                base = home
                 movieUrl = urljoin(base, movieUrl) if not movieUrl.startswith('http') else movieUrl
                 title = six.ensure_str(title, 'utf-8')
                 infos = infos.replace('\\', '')
