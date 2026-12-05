@@ -183,3 +183,5 @@ Found a problem with the RLSBB+ Kodi add-on? Open an issue at
 Say what device and version you have, what you did, and what happened; a screenshot or log helps.
 No account? Email noreply@example.invalid.
 
+**Security problem, or a report with private details** (serial numbers, account names, IP addresses)? Don't post it as an issue, since issues are visible to other users: email noreply@example.invalid instead.
+
