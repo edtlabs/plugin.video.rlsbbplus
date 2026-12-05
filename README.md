@@ -175,3 +175,11 @@ Kodi 22 ships Python 3.14, where `script.module.t0mm0.common` dies on
 `script.module.t0mm0.common/lib/t0mm0/common/addon.py` is already patched
 with a guarded import (backward-safe). Re-apply that patch after any Kodi 22
 install if you ever reinstall the module.
+
+## Report a bug
+
+Found a problem with the RLSBB+ Kodi add-on? Open an issue at
+<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> (free account on git.edt-labs.xyz).
+Say what device and version you have, what you did, and what happened; a screenshot or log helps.
+No account? Email noreply@example.invalid.
+
