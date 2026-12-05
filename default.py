@@ -177,6 +177,22 @@ allfun = [
 ]
 
 
+BUG_URL = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new'
+
+
+def report_bug():
+    """Show where to report a bug. Kodi boxes rarely have a browser, so the
+    fixed tracker URL is shown as text to open on a phone or computer."""
+    xbmcgui.Dialog().textviewer(
+        'Report a bug',
+        'Open this page on a phone or computer to report a bug:\n\n'
+        '[B]%s[/B]\n\n'
+        '(free account on git.edt-labs.xyz). Say which device and add-on version '
+        'you have (version %s), what you did, and what happened.\n\n'
+        'No account, a security problem, or a report with private details? '
+        'Email [B]noreply@example.invalid[/B] instead.' % (BUG_URL, version))
+
+
 def MainMenu():  # homescreen
     addon.add_directory({'mode': 'open_news'},
                         {'title': '[COLOR lime][B]News - Updates[/COLOR][/B]'},
@@ -211,6 +227,8 @@ def MainMenu():  # homescreen
     # addon.add_directory({'mode': 'help'}, {'title': control.lang(32006).encode('utf-8')},
     #                     [(control.lang(32008).encode('utf-8'), 'RunPlugin(plugin://plugin.video.rlsbbplus/?mode=ClearCache)')],
     #                     img=IconPath + 'github.png', fanart=FANART, is_folder=False)
+    addon.add_directory({'mode': 'report_bug'}, {'title': 'Report a bug'},
+                        allfun, img=IconPath + 'github.png', fanart=FANART, is_folder=False)
     addon.add_directory({'mode': 'forceupdate'},
                         {'title': '[COLOR gold][B]Version: [COLOR lime]%s[/COLOR][/B]' % version},
                         allfun, img=ICON, fanart=FANART, is_folder=False)
@@ -3881,6 +3899,8 @@ elif mode == 'PlayVideo':
     except:
         metadata = None
     PlayVideo(url, title, img, plot, metadata)
+elif mode == 'report_bug':
+    report_bug()
 elif mode == 'settings':
     control.Settings(ADDON.getAddonInfo('id'))
 elif mode == 'ResolverSettings':

@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
+- NEW "Report a bug" entry on the main menu: shows the EDT Labs issue tracker URL (https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new) and noreply@example.invalid for private or security reports. The URL is fixed in the code; nothing is sent from the box
+- regression test: test_report_bug.py
+
 + [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
 - FIXED search results whose post entry carries the domain "old" opening nothing. Every result is linked on the domain that answered the search, except these: they were sent to `http://old3.proxybb.com/<slug>`, a host that no longer resolves, so the entry looked clickable and opened an empty folder. They now use the same base as every other result - the live rlsbb domain - so the release opens normally
 - the old3 base is gone from search.py; nothing in the add-on points at proxybb.com any more
