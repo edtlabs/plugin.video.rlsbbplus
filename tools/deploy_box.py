@@ -5,9 +5,9 @@ Kodi's `Install from zip file` requires the zip to contain a single top-level
 directory named exactly like the addon id, holding addon.xml — this script
 builds each zip that way (matching the RUNBOOK's add-on zip layout).
 
-Box deployment needs `adb push`, which the workspace agent policy blocks for
-agents; this script therefore only *prints* the verified adb commands for the
-user to run, then exits. Packaging itself always works offline.
+Box deployment needs `adb push`, which the workspace rules leave to the owner;
+this script therefore only *prints* the verified adb commands for the user to
+run, then exits. Packaging itself always works offline.
 
 Usage:
   python3 tools/deploy_box.py            # package both zips
@@ -59,9 +59,8 @@ def build_zip(repo_dir: Path, out_zip: Path) -> Path:
         for path in sorted(repo_dir.rglob("*")):
             rel = path.relative_to(repo_dir)
             if any(
-                part in rel.parts
-                for part in ("__pycache__", ".git", "tools", ".ruff_cache", ".pytest_cache",
-                             ".agent", ".trail")
+                part in ("__pycache__", "tools", "docs") or part.startswith(".")
+                for part in rel.parts
             ):
                 continue
             if path.is_file() and path.suffix not in (".pyc", ".pyo") \

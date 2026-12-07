@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import os
 import re
 import subprocess
 import sys
@@ -44,8 +45,10 @@ ADDONS = {  # add-on id -> git repo
 REPO_SRC = HERE / "repository.rlsbbplus"
 REMOTE = "gitea"
 FEED_URL = "https://edt-labs.xyz/kodi/"
-VPS = "root@feed-host.invalid"
-KODI_DIR = "/var/www/edt-labs/kodi"
+# The host and path behind FEED_URL are deliberately not stored in this repo.
+# Set RLSBB_FEED_HOST (an SSH alias is best) and, if it differs, RLSBB_FEED_DIR.
+FEED_HOST = os.environ.get("RLSBB_FEED_HOST", "edt-feed")
+KODI_DIR = os.environ.get("RLSBB_FEED_DIR", "/var/www/edt-labs/kodi")
 VERSION_RE = re.compile(r'<addon\b[^>]*\bversion="([^"]+)"')
 
 
@@ -70,7 +73,7 @@ def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
     xml = git(repo, "show", "main:addon.xml")
     ver = VERSION_RE.search(xml).group(1)
     data = git(repo, "archive", "--format=zip", f"--prefix={addon_id}/", "main", "--",
-               ".", ":!.gitignore", ":!tools", binary=True)
+               ".", ":!.gitignore", ":!tools", ":!docs", binary=True)
     return xml, ver, data
 
 
@@ -103,8 +106,8 @@ def refresh_install_page(built) -> None:
     """
     rxml, rver, rdata = built["repository.rlsbbplus"]
     name = f"repository.rlsbbplus-{rver}.zip"
-    index = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>EarlyDeFi.Team Kodi source</title></head>'
-             f'<body><h1>EarlyDeFi.Team Kodi source</h1>'
+    index = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>RLSBB+ Kodi source</title></head>'
+             f'<body><h1>RLSBB+ Kodi source</h1>'
              f'<p>In Kodi: Add-ons &rarr; Install from zip file &rarr; this source &rarr; the zip below.</p>'
              f'<a href="{name}">{name}</a></body></html>\n')
     with tempfile.TemporaryDirectory() as tmp:
@@ -117,12 +120,12 @@ def refresh_install_page(built) -> None:
         for addon_id, (xml, ver, data) in built.items():
             (out / addon_id).mkdir(exist_ok=True)
             (out / addon_id / f"{addon_id}-{ver}.zip").write_bytes(data)
-        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS,
+        subprocess.run(["ssh", "-o", "BatchMode=yes", FEED_HOST,
                         f"find {KODI_DIR} -maxdepth 1 -name 'repository.rlsbbplus-*.zip' ! -name '{name}' -delete"],
                        check=True)
         subprocess.run(["scp", "-q", "-r", *[str(p) for p in sorted(out.iterdir())],
-                        f"{VPS}:{KODI_DIR}/"], check=True)
-        subprocess.run(["ssh", "-o", "BatchMode=yes", VPS, f"chmod -R a+rX {KODI_DIR}"], check=True)
+                        f"{FEED_HOST}:{KODI_DIR}/"], check=True)
+        subprocess.run(["ssh", "-o", "BatchMode=yes", FEED_HOST, f"chmod -R a+rX {KODI_DIR}"], check=True)
 
 
 def main() -> int:

@@ -1,187 +1,245 @@
-# RLSBB+ (plugin.video.rlsbbplus)
+![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/banner.png)
 
-A **private fork** of the ReleaseBB video add-on for Kodi: the legacy
-`plugin.video.releaseBB` line, carried forward.
+# RLSBB+ for Kodi
 
-## Fork notice
+**A complete, modern revision of the ReleaseBB add-on — not just a rename.**
 
-- Upstream is [Bugatsinho's plugin.video.releaseBB]
-  (https://github.com/bugatsinho/bugatsinho.github.io/tree/master/plugin.video.releaseBB),
-  which is itself built on the work of **@MrEntertainRepo** (upstream's own
-  credit). This fork started from upstream **2.1.2**.
-- **All original authorship and credit stay with them.** The fork exists only
-  because the legacy add-on stopped moving: upstream's last commit in that
-  directory is **2.1.4, 28 December 2025**, and the site plus Kodi both changed
-  underneath it. The same author later shipped a rewrite, `plugin.video.rlsbb`
-  ("RLSBB Reborn"), which is a separate add-on — not a continuation of this one.
-- **Not affiliated with, endorsed by, or supported by Bugatsinho or Team Kodi.**
-  Do not ask upstream for help with this fork.
-- **Licence: GPL-3.0-only** — `LICENSE` is upstream's licence file, copied
-  verbatim (sha256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`).
-  Changes made by this fork are listed in `changelog.txt`, newest first.
-- Not in Kodi's official add-on repository, and it cannot be: Kodi's
-  banned-add-ons list covers this add-on line (`kodi.wiki/view/Official:Forum_rules/Banned_add-ons`).
+RLSBB+ keeps the ReleaseBB catalogue you know and rebuilds the parts that stopped
+working: one-click AutoPlay that picks the best source and moves on when a mirror
+fails, trailers that actually open, automatic subtitles, live-domain fallback when
+the release site moves, and a scraper that lists every mirror the page posts.
 
-This repo is the source of truth; the box (Test-Box, Kodi 21.2 Omega) is kept
-in sync from it manually — there is **no public auto-update repository** (the
-old `repository.releasebb` GitHub Pages catalog was taken down on purpose and
-both repository addons are disabled inside Kodi).
+Maintained by **Cybertr0n** · [edt-labs.xyz](https://edt-labs.xyz) ·
+GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.15** — "Report a bug" on the main menu shows the issue tracker URL; 2.3.14: search results marked "old" open on the live domain instead of dead old3.proxybb.com; 2.3.13: browsing and search use a live rlsbb domain when the configured one is down; 2.3.12: trailers detect the installed SmartTube app (SmartTube-Tech or stock); 2.3.10: artwork served from resources/art (fresh paths, no stale Kodi thumbnails); 2.3.9: idle-only auto-updates from the RLSBB+ Repository (see changelog.txt); playback code as verified in 2.3.7 on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11. 2.3.12: search no longer hides TV episodes (the result filter required an IMDb link, which episodes never carry), a deleted post says the release is gone instead of listing the front page's links, and the OpenSubtitles advert guard is back in service.py after the 26-11 releases replaced it. 2.3.13: `resources/lib/modules/mirrors.py` picks the domain once for the whole add-on - categories, listings, release pages and search all ask the domain that last answered and fall back to rlsbb.in/rlsbb.cc/rlsbb.to when it stops answering - and every link is built on that domain. 2.3.14: results the site marks "old" are linked on that domain too; they used to be sent to old3.proxybb.com, which does not resolve.
-2.3.0 was the rename release: the add-on is `plugin.video.rlsbbplus` now, and the
-first run copies the old add-on's settings, skip list and source memory across
-(see "Installing / updating on the box"). 2.3.1 fixed that carry-over, which
-never ran on the real box because Kodi's `xbmcvfs.exists()` answers `False` for
-a directory passed without a trailing slash — the same quirk had silently
-disabled the subtitle-cache sweep. Every directory test now goes through
-`control.vfs_isdir()` / `service._isdir()`. 2.3.2 also automatically migrates
-saved Kodi Favourites (`userdata/favourites.xml`) from `plugin.video.releaseBB`
-to `plugin.video.rlsbbplus` so favourites saved before the rename keep working
-after the old add-on is removed, and fixes a `SameFileError` in `sitesubs.py`
-when an archive extracts a clean subtitle filename directly into the cache root.
-2.3.3 lists every distinct upload a release posts (several uploads of one file
-to the same host used to collapse into one), never attaches a subtitle from a
-different title or from an earlier video's archive, and bounds the link check.
-2.3.4 makes holding 0 stop a scan instead of restarting it. 2.3.5 renews an
-expired Real-Debrid token for site subtitles instead of failing with bad_token.
-2.3.6 makes STOP stop: Kodi re-opening the AUTOPLAY folder after playback no
-longer starts the episode over. 2.3.7 stops Kodi freezing on "loading" after
-Back or STOP during AutoPlay (a kill mid-import left Python locked).
+**2.3.15** — one-click AutoPlay with failure-aware source memory, working
+trailers, automatic subtitles, live domain fallback and the fork's own News &
+Donate window. Verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
 
-`addon.xml` is the single source of truth for the version. This line is kept in
-sync by `check_version_sync.py`; see "Keeping the version honest" below.
+## Why this is a complete revision
 
-Key changes vs upstream 2.1.2 (see `changelog.txt` for the per-release detail):
+The original `plugin.video.releaseBB` stopped moving in December 2025 while the
+release site and Kodi both kept changing. This is not a new icon on the old code:
+the scraper, AutoPlay, playback control, subtitles, trailers, artwork, update
+path and key handling have all been rebuilt, and more than forty releases have
+gone into it.
 
-- Site-proof scraper: release links are validated by whether they yield a
-  **playable** source, trying the markup the site uses now (`class="host-<name>"`,
-  plain `<p>` tags), then the old `div.postContent` / `div.content` wrappers, then
-  the whole page — the site redesign of October 2026 broke the old containers
-- No poisoned cache: dead release URLs answer with the site homepage, which used
-  to be cached under the release and made it look empty forever; nothing is
-  cached unless the page yields sources that match the requested release
-- AutoPlay: per-release source memory (`source_memory.json`), a 25 s per-resolve
-  timeout, cancel on 0/STOP, tracebacks on failure, and a 12-dead-source
-  give-up instead of grinding the list. Sources are tried 1080p → 720p → the
-  rest, with host reachability only breaking ties inside one quality band
-- **Skipping a source you do not want** — three ways, all sharing one
-  remembered list in `skipped_sources.json`:
-  - long-press a source in a release listing → **Skip this source**; AutoPlay
-    never offers it again
-  - press **X** while AutoPlay is playing to skip the source on screen and
-    carry on with the next mirror (**0** still stops the whole run)
-  - **Skipped sources (un-skip one)** in the same context menu lists everything
-    skipped, each with an Un-skip action, plus "clear the whole skip list"
+It is still honest about where it comes from. The code is a fork of
+**Bugatsinho's `plugin.video.releaseBB`**, which is itself built on the work of
+**@MrEntertainRepo**. Their credit, and the GPL-3.0-only licence, stay in place.
 
-  Skips last 14 days and are matched on a normalised URL (scheme, `?query` and
-  a `.html` suffix are ignored), so a mirror cannot reappear under a different
-  spelling.
-- Playback that ends stops instead of replaying, with a Yes/No
-  "resume from HH:MM:SS?" prompt (both can be switched off in settings)
-- Auto-subtitles: site subtitles via Real-Debrid with a bundled unrar, falling
-  back to OpenSubtitles; background service loads the best match on playback start
-- Subtitle cache housekeeping: SRTs older than 7 days are removed at service
-  start and every 6 hours
-- 48-hour on-disk release cache in
-  `userdata/addon_data/plugin.video.rlsbbplus/release-cache/` — cached
-  releases open in ~5 s
-- The **0/STOP key** really stops AutoPlay and the stream it is playing. Kodi's
-  own keymaps map `<zero>` to `Number0` inside `<FullscreenVideo>` and a window
-  section beats `<global>`, so the add-on now repeats its binding in every
-  window Kodi shadows, and reloads keymaps itself (`ReloadKeymaps`) so a fixed
-  mapping no longer waits for a Kodi restart
-- `cloudflare_mode()` retry wrapper with longer timeouts — fixes listings
-  dying when `post.rlsbb.in` returns 502 or responds slowly
-- resolveurl import deferred until a link is actually resolved
+## What is new — in plain language
 
-## Installing / updating on the box
+### One-click AutoPlay (no more picking links)
 
-Normal updates now come from the **RLSBB+ Repository** (`repository.rlsbbplus`, served from this repo's `feed` branch): from 2.3.9 the service keeps the box on it and installs updates only while nothing is playing. A device that runs 2.3.9 once also gets switched over if it was installed from a zip.
+- **Choose AUTOPLAY once.** It fetches the release page, collects every mirror,
+  and plays the best source it can find. If that source fails, it moves to the
+  next one without asking.
+- **Best quality first.** 1080p → 720p → everything else. A host that worked
+  before can only win inside the same quality, so a remembered 480p mirror can
+  never jump ahead of a 1080p one.
+- **Remembers what worked.** The host that actually delivered a release is tried
+  first the next time that release is opened.
+- **Stops asking the same dead question.** A file Real-Debrid refuses (451) is
+  remembered for 14 days, a dead host for 6 hours after 3 failures, a gone file
+  for 24 hours, and a host whose free pass cannot work for 30 days.
+- **Knows why a source failed.** A host that does not answer, a file that is gone
+  from a working host, and a link that resolved to nothing are now three
+  different failures, so one bad host cannot abandon a good release.
+- **Shows every mirror.** Up to 1000 sources, including hosts the box has no
+  resolver for — they are tried last instead of being hidden.
+- **Skip anything you do not want.** Long-press a source → *Skip this source*;
+  press the remote's menu button (or X) while a video plays; open *Skipped
+  sources* to un-skip one or clear the list. Skips last 14 days and follow the
+  URL, not its spelling.
+- **STOP really stops.** 0 or STOP ends the whole run, even while a video is on
+  screen, and holding 0 works too. The same episode does not start again when
+  Kodi redraws the folder.
+- **No replays.** A finished video ends instead of looping back to source 1.
+- **Resume where you were.** A Yes/No prompt offers to continue an interrupted
+  video from its exact time.
+- **No freezes.** The old "loading forever after Back/STOP" and "Kodi freezes
+  solid on STOP" bugs are fixed, and the progress dialog no longer leaves its
+  corner text over the film.
 
-For a first install, or to test a build before publishing, install a zip:
+### Mirrors, search and the site
 
-```bash
-# run from kodi-debug/ (the add-on directory lives inside it - Kodi's "install
-# from zip" needs exactly one top-level directory named after the add-on id).
-# The version comes from addon.xml, never from a typed-in number. Note the
-# `<addon` anchor: a bare search for version= matches the <?xml version="1.0"?>
-# declaration and yields 1.0.
-VERSION=$(sed -n 's/.*<addon[^>]*version="\([^"]*\)".*/\1/p' plugin.video.rlsbbplus/addon.xml)
-zip -r plugin.video.rlsbbplus-$VERSION.zip plugin.video.rlsbbplus \
-    -x "*/__pycache__/*" "*.pyc" "plugin.video.rlsbbplus/tools/*"
+- **Rebuilt for the current site.** The October 2026 redesign broke the old
+  containers. The scraper now reads the links the site marks, the plain paragraph
+  markup, the old wrappers, and the whole page as a last resort.
+- **Post and comments.** It reads both the post body and the comment thread where
+  most mirrors are posted: 167 sources on average across 49 real pages, up to 506
+  on the busiest.
+- **Every upload counts.** Several uploads of the same file to one host are no
+  longer collapsed into one.
+- **The site moves, the add-on follows.** A dedicated mirrors module picks a live
+  domain (rlsbb.in, rlsbb.cc or rlsbb.to), remembers it for 6 hours, rejects
+  parked pages, and builds every link on the domain that answered.
+- **"Old" search results open.** They used to point at `old3.proxybb.com`, which
+  no longer exists.
+- **Deleted posts say so.** A removed release no longer shows the front page's
+  links as if they were its sources.
+- **Search finds TV again.** Episodes and season packs were filtered out because
+  they carry no IMDb link; any real video release is kept now, and a search with
+  no hits says "no results" instead of showing an empty folder.
+- **No poisoned cache.** A page is cached only when it really contains the
+  requested release; a thin or wrong page is rejected and refetched.
+- **Fast, bounded checks.** Link checks run 12 at a time and stop after 20
+  seconds; a resolve gives up after 25 seconds; a cancel is checked every quarter
+  second.
+- **Plots for TV and film.** TV episodes get their description again, and a
+  release opened without one gets it from its page.
 
-adb push plugin.video.rlsbbplus-$VERSION.zip /data/local/tmp/
-adb shell "mv /data/local/tmp/plugin.video.rlsbbplus-$VERSION.zip \
-    /sdcard/Android/data/org.xbmc.kodi/files/.kodi/"
-# then in Kodi: Add-ons > Install from zip file (then restart Kodi once)
-```
+### Trailers
 
-`python3 tools/deploy_box.py --show-adb` does the packaging half of that for
-you (both this add-on and `script.rbbtrigger`) and prints the adb lines.
+- **Trailers work.** The release page's own Trailer link is used first, so
+  playback no longer depends on TMDB being reachable from the box.
+- **Any SmartTube build.** RLSBB+ finds the SmartTube that is actually installed
+  (Tech, stable, beta or an older app id) instead of launching the stock app that
+  is not there.
+- **Fallback built in.** With no SmartTube, trailers open through the YouTube
+  add-on. A setting lets you force a specific app id.
 
-**The rename needs a zip install, not a file copy.** A *renamed* add-on is a new
-add-on directory, and the box's add-on directories are app-owned `drwxr-s---`,
-so `adb push` cannot create it. For an *existing* install, pushing files
-individually does work, with two rules learned the hard way: truncate first
-(`adb shell ": > <file>"`), because the box's FUSE path does not truncate on
-overwrite and a shorter file keeps a stale tail, and then verify with `md5sum`
-on both sides.
+### Subtitles
 
-First run after the rename: the add-on copies `settings.xml`, the skip list and
-`source_memory.json` from `addon_data/plugin.video.releaseBB/` into its own
-profile once (the release and subtitle caches are rebuilt, not copied). Restart
-Kodi after installing so the service starts with the new id.
+- **Subtitles from the release itself.** The page's Subtitles link (`sub.rar`) is
+  pulled through Real-Debrid, unpacked with the bundled unrar, and the file that
+  matches the playing release is loaded automatically.
+- **OpenSubtitles as backup.** If the release has no site subtitle, the best
+  OpenSubtitles match is fetched in the background.
+- **Login kept alive.** An expired Real-Debrid token is renewed instead of
+  failing with `bad_token`, and the renewed token is shared with playback.
+- **The right episode, every time.** Season/episode and resolution must agree; a
+  different title, a different episode, and the previous video's subtitle are all
+  refused.
+- **No adverts.** The one-line OpenSubtitles "VIP" placeholder is rejected
+  instead of being attached over a working subtitle.
+- **Housekeeping.** Site subtitles older than 7 days are cleaned up
+  automatically.
 
-## Keeping the version honest
+### Look, feel and identity
 
-```bash
-python3 check_version_sync.py
-```
+- **RLSBB+, not a skin.** New name, new add-on id, and it installs beside the old
+  ReleaseBB instead of overwriting it.
+- **Nothing is lost.** First run copies settings, skipped sources, source memory
+  and the small databases. Saved Kodi Favourites are rewritten to the new id.
+- **EDT Labs artwork.** New icon, fanart, banner, clear logo and every menu icon,
+  served from new paths so Kodi cannot keep showing its saved copies of the old
+  images.
+- **Its own News & Updates window.** RLSBB+ notes read from its own add-on file,
+  links to EDT Labs, Real-Debrid, the update feed, the issue tracker and the
+  source, a Donate (ETH) button with a scannable QR drawn offline, and a Report a
+  bug entry. No upstream Telegram or support chat.
+- **The 0 key fixed properly.** The binding now exists in every Kodi window that
+  shadows it, and the add-on reloads keymaps itself, so no restart is needed.
 
-It compares `addon.xml` against the README headline and the newest
-`changelog.txt` entry, fails if a version has been typed into a zip filename in
-the README, and fails if any `changelog.txt` header has no entries under it (the
-stray duplicated headers that used to sit above 2.2.13, 2.2.14 and 2.2.15). A
-version may appear twice only when both entries carry their own bullets — upstream
-really did ship `2.0.3.1` twice. Run it before committing a version bump; it is
-what would have caught the README sitting at 2.2.2 for fourteen releases.
+### Updates
 
-Order of a bump: change `addon.xml`, add the `changelog.txt` entry, update the
-README headline, then run the check.
+- **Keeps itself current.** From 2.3.9 the service updates RLSBB+ from its own
+  repository, and only while nothing is playing.
+- **Zip installs join in.** A box installed from a zip is switched to repository
+  updates automatically.
+- **Never mid-video.** An update no longer restarts the service into the film,
+  reloads its subtitles, or pops a dialog.
+- **One switch.** TOOLS → *Keep RLSBB+ updating automatically*.
 
-### It runs automatically
+## Screenshots
 
-`tools/git-hooks/pre-commit` runs the check on every commit, but only when
-`addon.xml`, `README.md` or `changelog.txt` is staged — code-only commits are
-untouched. It checks the **staged** copies, not the working tree, so a file you
-edited again after staging cannot slip a stale version in.
+| News & Updates | Donate (ETH) |
+| --- | --- |
+| ![RLSBB+ News and Updates window](docs/screenshots/news-updates.jpg) | ![RLSBB+ Donate window with a scannable QR code](docs/screenshots/donate-eth.jpg) |
 
-It is versioned in the repo and activated with `core.hooksPath`, which is a local
-setting, so a fresh clone needs one command:
+## Every release, in short
 
-```bash
-sh tools/git-hooks/install.sh      # idempotent
-```
+| Version | What changed |
+| --- | --- |
+| 2.2.0 | First rebuild: thread and empty-page crashes fixed, source resolver integrated, AutoPlay entry and trailer menu added |
+| 2.2.1 | Next Page crash fixed |
+| 2.2.2 | Verified on Kodi 21.2; Cloudflare retries, RSS fallback, 48-hour release cache, lazy ResolveURL import |
+| 2.2.3 | Source and forum metadata, catalogue tooling |
+| 2.2.4 | Background auto-subtitles, play-error popup fixed, AutoPlay cancel on 0/STOP, junk links filtered |
+| 2.2.5 | Site subtitles from the release's own `sub.rar` |
+| 2.2.6 | Seven-day subtitle cache cleanup |
+| 2.2.7 | Cancel works during "Fetching sources" |
+| 2.2.8 | 25-second resolve timeout, dead-source give-up, honest "no playable source" |
+| 2.2.9 | AUTOPLAY-as-folder wedge fixed |
+| 2.2.10 | Busy-dialog regression fixed |
+| 2.2.11 | Parallel page fetch, cache reuse, 180-second fetch cap |
+| 2.2.12 | Per-release source memory |
+| 2.2.13 | Stops at the end; "resume from HH:MM:SS?" prompt; two settings |
+| 2.2.14 | Crash from two concurrent busy dialogs fixed |
+| 2.2.15 | Fallback for the site's new markup |
+| 2.2.16 | Marked host links (superseded by 2.2.17) |
+| 2.2.17 | Full post + comment scraper, resolver host detection, mirror de-duplication |
+| 2.2.18 | No replay: playlist cleared and a done marker written |
+| 2.2.19 | Article page only; RSS summary no longer poisons the cache |
+| 2.2.20 | Real-Debrid two-pass resolve, so free resolvers get a turn |
+| 2.2.21 | All links visible, unresolvable hosts tried last, stop latches |
+| 2.2.22 | Quality order restored; reachability only breaks ties |
+| 2.2.23 | Skip-source list (three ways), comment-box gate fixed, 1000-source cap |
+| 2.2.24 | Freeze on STOP fixed (threaded playlist clear, dialog race) |
+| 2.2.25 | Remote menu button skips the current source |
+| 2.2.26 | Corner text cleared during playback; site-subtitle page fixed |
+| 2.2.27 | TV plots parsed; trailers taken from the site's own link |
+| 2.2.28 | 0/STOP keymap fixed in every window, with live reload |
+| 2.3.0 | Renamed to RLSBB+ with its own add-on id; profile and settings carried over |
+| 2.3.1 | Kodi directory-exists quirk fixed; subtitle cache sweep works |
+| 2.3.2 | Legacy Favourites migrated; `SameFileError` fixed |
+| 2.3.3 | Every distinct upload listed; subtitle isolation; image answers refused; bounded link check |
+| 2.3.4 | Long-press 0 also stops |
+| 2.3.5 | Real-Debrid token renewed for site subtitles |
+| 2.3.6 | STOP no longer restarts the episode |
+| 2.3.7 | Import-lock freeze after Back/STOP fixed |
+| 2.3.8 | New EDT Labs artwork for the add-on and every menu |
+| 2.3.9 | Idle-only automatic updates from the RLSBB+ Repository |
+| 2.3.10 | Artwork moved to fresh paths so Kodi shows it immediately |
+| 2.3.11 | Installed SmartTube detected for trailers |
+| 2.3.12 | Search finds TV again; deleted releases say so; subtitle advert guard restored |
+| 2.3.13 | One mirrors module with live-domain fallback for every screen |
+| 2.3.14 | "Old" search results open on the live domain |
+| 2.3.15 | Report a bug entry; AutoPlay failure memory (451, dead hosts, gone files, free-pass hosts); rebuilt News & Donate window |
 
-Bypass when you mean it: `git commit --no-verify`, or
-`SKIP_VERSION_CHECK=1 git commit ...` (which says so in the output).
+## Install
 
-## Notes for a future Kodi 22 upgrade
+1. In Kodi, open **Settings → Add-ons → Install from zip file** and install the
+   RLSBB+ Repository from <https://edt-labs.xyz/kodi/>.
+2. Open **Add-ons → Install from repository → RLSBB+ Repository → Video add-ons →
+   RLSBB+**.
+3. A Real-Debrid, Premiumize or AllDebrid account unlocks the premium mirrors.
+   Free links work too.
 
-Kodi 22 ships Python 3.14, where `script.module.t0mm0.common` dies on
-`import cgi` (removed in 3.14). The box copy of
-`script.module.t0mm0.common/lib/t0mm0/common/addon.py` is already patched
-with a guarded import (backward-safe). Re-apply that patch after any Kodi 22
-install if you ever reinstall the module.
+From 2.3.9 the add-on keeps itself updated from that repository, only while
+nothing is playing.
+
+## Compatibility
+
+- Kodi 19 or newer. Verified on **Kodi 21.2 Omega**, Android 13, arm64-v8a,
+  Python 3.11.
+- Kodi 22 ships Python 3.14. The `script.module.t0mm0.common` copy on the test box
+  has a guarded `import cgi` patch for it; re-apply that patch if the module is
+  reinstalled. Kodi 22 itself has not been fully tested.
+
+## Credits and licence
+
+- Original add-on: **Bugatsinho's `plugin.video.releaseBB`**
+  (<https://github.com/bugatsinho/bugatsinho.github.io/tree/master/plugin.video.releaseBB>),
+  built on the work of **@MrEntertainRepo**. This revision started from upstream
+  2.1.2 and keeps every original credit.
+- **Licence: GPL-3.0-only.** `LICENSE` is upstream's licence file, copied verbatim (sha256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`).
+- Not affiliated with, endorsed by or supported by Bugatsinho, Team Kodi, RLSBB,
+  Real-Debrid or any hoster. Please do not ask upstream for help with this
+  revision.
+- Not in Kodi's official add-on repository, and it cannot be: Kodi's
+  banned-add-ons list covers this add-on line.
 
 ## Report a bug
 
-Found a problem with the RLSBB+ Kodi add-on? Open an issue at
-<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> (free account on git.edt-labs.xyz).
-Say what device and version you have, what you did, and what happened; a screenshot or log helps.
-No account? Email noreply@example.invalid.
+Open an issue at
+<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> and say
+which device and version you use, what you did, and what happened. A log or
+screenshot helps.
 
-**Security problem, or a report with private details** (serial numbers, account names, IP addresses)? Don't post it as an issue, since issues are visible to other users: email noreply@example.invalid instead.
-
+For a security problem or a report with private details (serial numbers, account
+names, IP addresses), email **noreply@example.invalid** instead — issues are public.

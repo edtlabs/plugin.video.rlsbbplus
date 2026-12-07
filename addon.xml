@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.15" name="RLSBB+" provider-name="cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.15" name="RLSBB+" provider-name="Cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -15,11 +15,11 @@
   </extension>
   <extension point="xbmc.service" library="service.py" start="startup" />
   <extension point="xbmc.addon.metadata">
-    <summary>Browse RLSBB - scene release movies and TV shows</summary>
-    <description>Stream a wide selection of scene release movies and Tv shows from the rlsbb release blog (ReleaseBB).
-      RLSBB+ is a fork of Bugatsinho's plugin.video.releaseBB (the legacy ReleaseBB line), which is itself built on the work of @MrEntertainRepo - CREDITS and all original authorship stay with them; this fork carries it forward for current Kodi.
-      [COLOR red][B][I]YOU will need a Real-Debrid / Premiumize / Alldebrid account for this add-on[/B][/I][/COLOR]
-      [COLOR gold][B][I]YOU can find FREE links also!!![/B][/I][/COLOR]</description>
+    <summary>RLSBB+ - scene release movies and TV shows, maintained by Cybertr0n</summary>
+    <description>RLSBB+ is a complete, modern revision of the ReleaseBB add-on, built as a fork of Bugatsinho's plugin.video.releaseBB: one-click AutoPlay that picks the best source and moves on when a mirror fails, working trailers through the installed SmartTube or the YouTube add-on, automatic site and OpenSubtitles subtitles, live-domain fallback when the release site moves, and a rebuilt scraper that lists every mirror the page posts.
+      Stream scene-release movies and TV shows from the rlsbb release blog. Based on Bugatsinho's plugin.video.releaseBB, itself built on the work of @MrEntertainRepo - all original credit and authorship stay with them. Maintained by Cybertr0n.
+      [COLOR red][B][I]YOU will need a Real-Debrid / Premiumize / Alldebrid account for premium links[/B][/I][/COLOR]
+      [COLOR gold][B][I]FREE links also work[/B][/I][/COLOR]</description>
     <platform>all</platform>
     <disclaimer lang="en">All the movies on this add-on are hosted on the third party sites and uploaded by other people. We are not responsible for any content that hosted on on the third-party sites. If you have any legal issues please contact appropriate video owners hosters.</disclaimer>
     <license>GPL-3.0-only</license>
@@ -28,6 +28,8 @@
     <repo>https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus</repo>
     <news>+ [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
 - NEW &quot;Report a bug&quot; on the main menu shows where to report problems (git.edt-labs.xyz issue tracker, or noreply@example.invalid for private reports)
+- AutoPlay tells a dead host, a gone file (404/removed) and a resolver miss apart: dead hosts are skipped after 3 failures (6 h), gone links remembered 24 h, and an unreachable host no longer pays a second resolve pass
+- News &amp; Updates shows this fork's own notes and links, with Cybertr0n as the developer; it reads the notes from this add-on instead of upstream's pastebin, and its Donate (ETH) button shows the fork's own wallet address as text and as a QR code a phone can scan (drawn by the add-on, offline) - there is no Telegram or support chat
 
 + [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
 - FIXED search results the site marks as "old" opening nothing: they were linked to old3.proxybb.com, which does not resolve, while every other result was linked on the live domain. They now open on the live rlsbb domain too
@@ -88,87 +90,7 @@
 - removed the pre-rename keymap file (releasebb.xml) so only one add-on owns the 0 key; the new one is rlsbbplus.xml
 - FIXED the 0/STOP key never reaching the add-on while a video was on screen (it stopped nothing and looked like it rescanned): Kodi's own keymaps map &lt;zero&gt; to Number0 inside &lt;FullscreenVideo&gt;, and a window section beats &lt;global&gt;, so the old binding was never consulted. The binding is now repeated in every window Kodi shadows, and the add-on reloads keymaps itself, so no restart is needed
 
-+ [B][COLOR lime]2.2.23[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
-- NEW: skip a source you do not want. Long-press any source in a release listing and choose "Skip this source" and it is remembered - AutoPlay will never offer it again. While AutoPlay is playing, press X to skip whatever is on screen and carry on with the next mirror (0 still stops the whole run). "Skipped sources" in the same menu lists everything you have skipped and lets you put any of it back
-- FIXED "it still went to the exact same file": AutoPlay always starts at the top of its list, so a file you had already refused came back as attempt #1 every time. Skipped links are now removed before the attempt list is numbered
-- FIXED the listing still hiding real mirrors: a comment box was kept only if resolveurl could play one of its links, so a box full of usersdrive/frdl/fileq/mdiaload links - hosts the box has no plugin for - was thrown away whole, taking every real link in it with it. 13 comment boxes and 24 links were being silently deleted. The test is now about the shape of the link, not about whether this box can resolve it
-- mirror de-duplication no longer uses the registered domain, so two different files that merely shared a filename are no longer collapsed into one entry
-- the per-release source cap was 400 and was cutting the busiest pages short; it is 1000 now, and clipping is logged rather than silent
-
-+ [B][COLOR lime]2.2.22[/B][/COLOR] [COLOR gold](04-10-2026)[/COLOR]
-- FIXED "it gave me the low quality video first". 2.2.21's own ordering change caused this: host reachability was made the PRIMARY sort key, so every host the box can resolve was tried to the end - including its 480p uploads - before a single unreachable 1080p mirror was reached. Quality is the primary key again, exactly as originally specified; reachability only breaks ties WITHIN one quality band
-- source memory had the same flaw and is fixed too: a remembered "this host worked last time" could promote that host's 480p above a 1080p from anywhere else on the page. Memory now only reorders links of the SAME quality
-- verified against the live Diners page: the attempt order is now all eleven 1080p links, then the 720p links, then the rest. Before this fix the 480p sat at positions 10-12 and the 1080p only started at 13
-
-+ [B][COLOR lime]2.2.21[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED "there is a whole page of links but I only see 27". Measured on the box: the page hands the scraper 238 hrefs and 135 were being thrown away by one filter that dropped any host with no installed resolver plugin. frdl/usersdrive/fileq/mdiaload/clicknupload are most of a release's mirrors, so the list was cut to 26 before you saw it. Diners now lists 67
-- links are no longer hidden for that reason - only real non-sources (images, .rar/.zip, the site's own NFO and torrent links, the broadcaster's own page, and the comment form's "#respond" anchors) are dropped. AutoPlay tries the hosts nothing can resolve LAST instead, so they never cost a normal run a debrid round trip. Measured live on the box: 26 -> 64 sources, all real mirrors
-- FIXED "I press stop and it plays the same episode again, just not in HD". The cancel flag file was deleted the first time AutoPlay read it, so the stop registered once and the next pass carried on to the next mirror. An explicit stop now latches for the rest of the run
-- a manual stop empties the playlist again so Kodi cannot advance back into the AutoPlay entry. The release is not marked finished, so you can still open it again yourself straight away
-- REMOVED the parallel "fetch the feed and the page at once, first usable result wins" fetch, as asked - one fetch, one answer. The cancel poll during the fetch is kept so the progress dialog still cannot get stuck
-- kept on purpose: the Real-Debrid two-pass resolve fix from 2.2.20 and the article-page-only fetch from 2.2.19. Neither affects link count, and without them nothing plays at all
-
-+ [B][COLOR lime]2.2.20[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED "no playable source found" / nothing watching. The scraper was checked first and was NOT the cause: Diners lists 26 sources on the box and 30 live releases average 74 each (min 12, max 248, zero failures)
-- the blocker was Real-Debrid. It is logged in with universal resolvers allowed, and resolveurl stops at the FIRST resolver that claims a link - so RD claims every premium host, answers "451 not in my cache", and the host's own FREE resolver never gets its turn. Every source looked dead
-- resolving now runs a second pass with debrid resolvers excluded when the first fails, so the free route is finally tried
-- a 451 no longer counts towards AutoPlay giving up, and no longer counts against the host in source memory
-- stopping playback yourself no longer wipes your Kodi playlist or blocks you from re-opening the same release for 3 minutes
----
-+ [B][COLOR lime]2.2.19[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED releases listing only a handful of links. The cause was NOT the scraper: the site's RSS feed carries only a short post summary (5 KB for "Diners Drive-Ins And Dives S57E01"), not the whole page, and that summary was being saved as the release's cached page. Opening the release then served the 5 KB stub - 12 links - instead of the real article page, which is 171 KB and has 33
-- sources now come from the article page only; the RSS feed is no longer used to build a listing (it stays reachable only if the article host is completely unreachable)
-- nothing under 40 KB is cached any more, and any old short cache entry is deleted and refetched on sight, so releases already poisoned by this heal themselves automatically
---
-+ [B][COLOR lime]2.2.18[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED a video replaying itself when it ends, or after being stopped. An AutoPlay run leaves a playlist holding exactly one entry - the AutoPlay item itself - so when the video finished, Kodi advanced to the "next" item, found the same entry and started the release over from the first source
-- AutoPlay now stops playback AND clears the playlist when it finishes, whether the file ended naturally or you stopped it, and pressing 0/STOP does the same
-- a release that has just finished will not start again for 3 minutes, which also catches the case where Kodi re-enters faster than the playlist can be cleared
-- the background service's replay guard now recognises the same release arriving on a different mirror or a different quality (it compared whole URLs before), and clears the playlist when it steps in. Different episodes of the same show are still treated as different releases
---
-+ [B][COLOR lime]2.2.17[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED scraping only ~20 links per release instead of the few hundred the site actually posts. 2.2.16 scraped just the anchors the site marks class="host-&lt;name&gt;", and a release page marks only about a dozen of its several hundred links, so roughly 90% of the real sources were discarded
-- the scraper now reads both places the links live: the post body first (the site's own links), then the comment thread, where the site's bot reposts every mirror. Measured over 49 live release pages: average usable sources went from 21 to 78 per page, up to 250
-- the release listing and AutoPlay now use the same filter, so the two lists can no longer disagree about a release
-- playable hosts are now checked against the resolver actually installed on the box instead of a hardcoded list, so more hosts are accepted and a link that nothing can resolve is skipped early
-- NFO/image hosts (protected.to), torrent search and metadata links are filtered out explicitly, duplicate mirrors of the same file on one host are collapsed, and links are ordered so the site's own 1080p/720p uploads are tried before comment mirrors and lower qualities
---
-+ [B][COLOR lime]2.2.16[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- FIXED releases showing no sources: the site redesigned and now marks its links class="host-&lt;name&gt;" with no div.postContent, so the scraper found nothing. It now reads the marked links first and falls back to scanning the page
-- FIXED a poisoned cache: the site answers deleted release URLs with its homepage, and that page was being cached under the release - so the release looked empty forever, or played a different release. Nothing is cached now unless the page really is that release and has sources, and a bad cache entry is dropped on sight
-- cache keys no longer double the .html extension, so one release no longer gets two cache files
-- AutoPlay failures are now written to the log with a traceback instead of only flashing a dialog, and every open logs how many links each filter stage rejected
-+ [B][COLOR lime]2.2.15[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-+ [B][COLOR lime]2.2.14[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-+ [B][COLOR lime]2.2.13[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-+ [B][COLOR lime]2.2.12[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- AutoPlay remembers which source host actually worked for each release and tries it first next time; hosts that keep failing (Real-Debrid "not cached" / dead) sink to the back of the queue. This removes the repeated 25 s waits on links that can never play
-+ [B][COLOR lime]2.2.11[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- AutoPlay: much faster source fetching - the RSS feed and the article page are now fetched in parallel instead of one after the other, and the result is stored in the same 48 h cache the browser uses, so repeat AutoPlays start instantly
-+ [B][COLOR lime]2.2.10[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- REGRESSION FIX: 2.2.9 made the AUTOPLAY entry a non-folder and stopped finalizing the container; the entry is a folder again and the container is finalized immediately
-+ [B][COLOR lime]2.2.9[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-- AutoPlay: pressing 0 / STOP during the "Fetching sources..." phase now cancels immediately - the progress dialog no longer stays stuck on screen (fetch runs in a worker thread and the dialog is always closed)
-+ [B][COLOR lime]2.2.6[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
-- Subtitle cache housekeeping: site SRTs older than 7 days are deleted automatically (checked at startup and every 6 h)
-+ [B][COLOR lime]2.2.5[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
-- Site subtitles: auto-extracts the SRT from the release's own "Subtitles" listing header (sub.rar via Real-Debrid) and prefers it over OpenSubtitles
-+ [B][COLOR lime]2.2.4[/B][/COLOR] [COLOR gold](01-10-2026)[/COLOR]
-- Auto-subtitles: best OpenSubtitles match auto-loads when playback starts (configurable in settings)
-- AutoPlay fix: no more "Playback failed" popup on click
-- AutoPlay cancel: press 0 (or STOP) any time — including in the first 2 minutes
-- AutoPlay source list cleaned and capped (no more 100+ junk sources)
-+ [B][COLOR lime]2.2.2[/B][/COLOR] [COLOR gold](15-09-2026)[/COLOR]
-- "Ooops" error handlers now log the real exception to kodi.log
-+ [B][COLOR lime]2.2.1[/B][/COLOR] [COLOR gold](15-09-2026)[/COLOR]
-- Fix "Ooops! Something wrong!!" on Next Page (section param crash)
-+ [B][COLOR lime]2.2.0[/B][/COLOR] [COLOR gold](14-09-2026)[/COLOR]
-- [Trailer] context-menu item on movies/TV: plays the trailer (HD) via TMDB + YouTube addon
-- Fix crash when rlsbb.in is unreachable (retry + clear message)
-+ [B][COLOR lime]2.1.3[/B][/COLOR] [COLOR gold](28-03-2023)[/COLOR]
-- Links's page is under Cloudflare(no access)
-- fix search function for EZTV
-- fix encoding issues</news>
+</news>
     <assets>
         <icon>resources/art/icon.png</icon>
         <fanart>resources/art/fanart.jpg</fanart>

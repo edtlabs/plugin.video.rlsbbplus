@@ -1,7 +1,7 @@
 # Kodi Media Center language file
 # Addon Name: RLSBB+
 # Addon id: plugin.video.rlsbbplus
-# Addon Provider: Bugatsinho
+# Addon Provider: Cybertr0n
 
 #This is a comment
 
