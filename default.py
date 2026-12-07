@@ -177,7 +177,7 @@ allfun = [
 ]
 
 
-BUG_URL = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new'
+BUG_URL = 'https://github.com/edtlabs/plugin.video.rlsbbplus/issues/new'
 
 
 def report_bug():
@@ -187,7 +187,7 @@ def report_bug():
         'Report a bug',
         'Open this page on a phone or computer to report a bug:\n\n'
         '[B]%s[/B]\n\n'
-        '(free account on git.edt-labs.xyz). Say which device and add-on version '
+        '(a free GitHub account is needed). Say which device and add-on version '
         'you have (version %s), what you did, and what happened.\n\n'
         'No account, a security problem, or a report with private details? '
         'Email [B]noreply@example.invalid[/B] instead.' % (BUG_URL, version))

@@ -20,8 +20,8 @@ NAME = ADDON.getAddonInfo('name')
 WEBSITE = 'https://edt-labs.xyz'
 DEBRID = 'https://real-debrid.com'
 FEED = 'https://edt-labs.xyz/kodi/'
-BUG_URL = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new'
-SOURCE_URL = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus'
+BUG_URL = 'https://github.com/edtlabs/plugin.video.rlsbbplus/issues/new'
+SOURCE_URL = 'https://github.com/edtlabs/plugin.video.rlsbbplus'
 DONATE_ETH = '0xf2B6EE92d96E4596511F2C77384B89e592c3dbCD'
 DONATE_PNG = 'donate_eth.png'
 

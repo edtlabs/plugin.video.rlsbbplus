@@ -47,7 +47,7 @@ import xbmc
 import xbmcvfs
 
 REPO_ID = 'repository.rlsbbplus'
-FEED_URL = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/raw/branch/feed/'
+FEED_URL = 'https://edt-labs.xyz/kodi/'
 OWN_ADDONS = ('plugin.video.rlsbbplus', 'script.rbbtrigger')
 
 PIN_ZIP_INSTALL = 3          # AddonUpdateRule::PIN_ZIP_INSTALL (AddonInfo.h)

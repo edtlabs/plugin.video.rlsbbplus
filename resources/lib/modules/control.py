@@ -271,7 +271,7 @@ def platform():
 def open_git(url=None):
     try:
         if not url:
-            git_url = 'https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus'
+            git_url = 'https://github.com/edtlabs/plugin.video.rlsbbplus'
         else:
             git_url = url
         if platform() == 'android':  # Android

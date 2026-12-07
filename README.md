@@ -201,7 +201,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.13 | One mirrors module with live-domain fallback for every screen |
 | 2.3.14 | "Old" search results open on the live domain |
 | 2.3.15 | "Report a bug" entry on the main menu |
-| 2.3.16 | News & Updates and Donate (ETH) windows with an offline QR; AutoPlay failure memory for 451 links, dead hosts, gone files and hosts with no free route |
+| 2.3.16 | News & Updates and Donate (ETH) windows with an offline QR; AutoPlay failure memory for 451 links, dead hosts, gone files and hosts with no free route; GitHub issue and source links |
 
 ## Install
 
@@ -240,10 +240,10 @@ nothing is playing.
 ## Report a bug
 
 Open an issue at
-<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> (a free
-Gitea account is needed) and say which device and version you use, what you did,
-and what happened. A log or screenshot helps.
+<https://github.com/edtlabs/plugin.video.rlsbbplus/issues/new> and say
+which device and version you use, what you did, and what happened. A log or
+screenshot helps.
 
 For a security problem or a report with private details (serial numbers, account
-names, IP addresses), email **noreply@example.invalid** instead — the issue tracker
-is login-only and not a private channel.
+names, IP addresses), email **noreply@example.invalid** instead — GitHub issues are
+public.
