@@ -61,7 +61,7 @@ def build_zip(repo_dir: Path, out_zip: Path) -> Path:
             if any(
                 part in ("__pycache__", "tools", "docs") or part.startswith(".")
                 for part in rel.parts
-            ):
+            ) or (len(rel.parts) == 1 and rel.name == "README.md"):
                 continue
             if path.is_file() and path.suffix not in (".pyc", ".pyo") \
                 and path.name != ".gitignore":

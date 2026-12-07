@@ -73,7 +73,7 @@ def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
     xml = git(repo, "show", "main:addon.xml")
     ver = VERSION_RE.search(xml).group(1)
     data = git(repo, "archive", "--format=zip", f"--prefix={addon_id}/", "main", "--",
-               ".", ":!.gitignore", ":!tools", ":!docs", binary=True)
+               ".", ":!.gitignore", ":!tools", ":!docs", ":!README.md", binary=True)
     return xml, ver, data
 
 
