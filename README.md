@@ -14,9 +14,10 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.15** — one-click AutoPlay with failure-aware source memory, working
-trailers, automatic subtitles, live domain fallback and the fork's own News &
-Donate window. Verified on Kodi 21.2 Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.16** — the fork's own News & Updates and Donate (ETH) windows, with a
+scannable QR drawn offline, plus AutoPlay that remembers Real-Debrid 451 links,
+dead hosts, gone files and hosts with no free route. Verified on Kodi 21.2
+Omega, Android 13, arm64-v8a, Python 3.11.
 
 ## Why this is a complete revision
 
@@ -199,7 +200,8 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.12 | Search finds TV again; deleted releases say so; subtitle advert guard restored |
 | 2.3.13 | One mirrors module with live-domain fallback for every screen |
 | 2.3.14 | "Old" search results open on the live domain |
-| 2.3.15 | Report a bug entry; AutoPlay failure memory (451, dead hosts, gone files, free-pass hosts); rebuilt News & Donate window |
+| 2.3.15 | "Report a bug" entry on the main menu |
+| 2.3.16 | News & Updates and Donate (ETH) windows with an offline QR; AutoPlay failure memory for 451 links, dead hosts, gone files and hosts with no free route |
 
 ## Install
 

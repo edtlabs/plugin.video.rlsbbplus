@@ -1,6 +1,4 @@
-+ [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
-- NEW "Report a bug" entry on the main menu: shows the EDT Labs issue tracker URL (https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new) and noreply@example.invalid for private or security reports. The URL is fixed in the code; nothing is sent from the box
-- regression test: test_report_bug.py
++ [B][COLOR lime]2.3.16[/B][/COLOR] [COLOR gold](07-12-2026)[/COLOR]
 - NEW AutoPlay now remembers the source links Real-Debrid answered 451 ("infringing_file") for, and skips them, instead of re-attempting them at the top of every run and every start. Keyed on the source URL with the same normalisation as the skip list (so http/https, a query string or a .html wrapper are one entry), kept 14 days because RD does re-cache files, and off with the rest of the source memory when autoplay.memory is false
 - NEW a host whose free pass can only fail - its own resolver wants an account, or there is none - is remembered, and the second resolve pass is skipped for it. Before, every source from such a host paid a resolver round trip of up to 25 s to learn the same thing again. Learned from what that pass actually answered (not a hard-coded host list), expires after 30 days so a host that gains a free resolver is tried again
 - neither change makes a blocked file play: 451 is Real-Debrid's answer about that one file and it stays blocked. They only stop the add-on from asking the same question again
@@ -13,6 +11,10 @@
 - the add-on's own <news> is trimmed to this fork's releases (2.3.0 onwards) - the 2.2.x and 2.1.3 entries described the add-on this one forked - and provider-name is Cybertr0n
 - the donate QR code is drawn by the add-on itself (resources/lib/modules/qr.py: byte mode, versions 1-10, Reed-Solomon, the eight masks and a small PNG writer, stdlib only) - no QR library on the box, no QR website, so the wallet address is never sent anywhere and the code still appears offline
 - regression test: test_fork_identity.py now asserts the News window carries no upstream link and reads its notes from this add-on, and checks the QR encoder against digests verified module-for-module with libqrencode 4.1.1
+
++ [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
+- NEW "Report a bug" entry on the main menu: shows the EDT Labs issue tracker URL (https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new) and noreply@example.invalid for private or security reports. The URL is fixed in the code; nothing is sent from the box
+- regression test: test_report_bug.py
 
 + [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
 - FIXED search results whose post entry carries the domain "old" opening nothing. Every result is linked on the domain that answered the search, except these: they were sent to `http://old3.proxybb.com/<slug>`, a host that no longer resolves, so the entry looked clickable and opened an empty folder. They now use the same base as every other result - the live rlsbb domain - so the release opens normally
