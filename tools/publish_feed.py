@@ -5,8 +5,11 @@
     python3 tools/publish_feed.py --dry-run  # show what would happen, change nothing
 
 What it does, in order:
-  1. Checks both add-on repos: on main, nothing uncommitted, and (RLSBB+)
-     addon.xml / README / changelog on the same version (check_version_sync.py).
+  1. Checks both add-on repos: on main, nothing uncommitted, and the remote
+     refs step 3 pushes (main and the version tag) still matching - a rewritten
+     history would otherwise fail there after the zips were built - plus, for
+     RLSBB+, addon.xml / README / changelog on the same version
+     (check_version_sync.py).
   2. Compares each add-on with what the live feed already serves. If the files
      changed but the version did NOT, it stops: bump the version first (that is
      the only way Kodi notices an upgrade). Unchanged add-ons are skipped.
@@ -67,6 +70,50 @@ def vkey(v: str):
 def zip_files(data: bytes) -> dict[str, bytes]:
     z = zipfile.ZipFile(io.BytesIO(data))
     return {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+
+
+def git_rc(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """Like git(), but hands back the whole result so a caller can inspect a failure."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+
+
+def remote_can_fast_forward(repo: Path) -> bool:
+    """True when <remote>/main is an ancestor of main, so step 3 pushes without --force."""
+    if not git(repo, "rev-parse", "--verify", "-q", f"{REMOTE}/main", check=False).strip():
+        return True  # nothing there yet: a plain push creates the branch
+    return git_rc(repo, "merge-base", "--is-ancestor", f"{REMOTE}/main", "main").returncode == 0
+
+
+def stale_refs(repo: Path, tag: str) -> list[str]:
+    """Refs that `git push <remote> main <tag>` would reject: main and/or the tag."""
+    stale = [] if remote_can_fast_forward(repo) else ["main"]
+    local = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}", check=False).strip()
+    probe = git_rc(repo, "ls-remote", REMOTE, f"refs/tags/{tag}")
+    if probe.returncode:
+        sys.exit(f"{repo.name}: cannot read {REMOTE} to check tag {tag}:\n{probe.stderr.strip()}")
+    remote = probe.stdout.strip().split("\t")[0]
+    if local and remote and local != remote:
+        stale.append(tag)
+    return stale
+
+
+def require_refs_in_sync(addons: dict[str, Path], tags: dict[str, str], dry_run: bool) -> None:
+    """Stop before anything is built when the remote refs lag a rewritten history."""
+    blocked = []
+    for addon_id, repo in addons.items():
+        refs = stale_refs(repo, tags[addon_id])
+        if refs:
+            blocked.append((addon_id, repo, refs))
+    for addon_id, repo, refs in blocked:
+        print(f"{addon_id}: {REMOTE} already has a different {' and '.join(refs)}, so the push "
+              f"in step 3 would fail after the zips were built.", file=sys.stderr)
+        print(f"  git -C {repo} push --force {REMOTE} " + " ".join(refs), file=sys.stderr)
+    if not blocked:
+        return
+    if not dry_run:
+        sys.exit("refusing to publish until that push lands")
+    print("(dry run: a real publish would refuse until that force-push lands; the list below "
+          "still shows what would be published)", file=sys.stderr)
 
 
 def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
@@ -141,6 +188,9 @@ def main() -> int:
         if git(repo, "status", "--porcelain").strip():
             sys.exit(f"{addon_id}: uncommitted changes - commit them first")
         git(repo, "fetch", "-q", REMOTE)
+    tags = {addon_id: f"v{VERSION_RE.search(git(repo, 'show', 'main:addon.xml')).group(1)}"
+            for addon_id, repo in ADDONS.items()}
+    require_refs_in_sync(ADDONS, tags, a.dry_run)
     if subprocess.run([sys.executable, str(RLSBB / "check_version_sync.py")]).returncode:
         sys.exit("RLSBB+ version numbers disagree (addon.xml / README / changelog) - fix that first")
 
@@ -176,8 +226,7 @@ def main() -> int:
 
     # 3. tags + push
     for addon_id, repo in ADDONS.items():
-        ver = built[addon_id][1]
-        tag = f"v{ver}"
+        tag = tags[addon_id]
         if not git(repo, "tag", "-l", tag).strip():
             git(repo, "tag", tag, "main")
         git(repo, "push", "-q", REMOTE, "main", tag)
