@@ -240,9 +240,10 @@ nothing is playing.
 ## Report a bug
 
 Open an issue at
-<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> and say
-which device and version you use, what you did, and what happened. A log or
-screenshot helps.
+<https://git.edt-labs.xyz/cybertr0n/plugin.video.rlsbbplus/issues/new> (a free
+Gitea account is needed) and say which device and version you use, what you did,
+and what happened. A log or screenshot helps.
 
 For a security problem or a report with private details (serial numbers, account
-names, IP addresses), email **noreply@example.invalid** instead — issues are public.
+names, IP addresses), email **noreply@example.invalid** instead — the issue tracker
+is login-only and not a private channel.

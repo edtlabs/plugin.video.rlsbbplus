@@ -264,7 +264,7 @@
 - AutoPlay: "Playback failed" popup on click fixed (menu entry was wrongly marked as playable media)
 - AutoPlay: source list filtered (no internal/junk links) and capped at 30
 - AutoPlay: press 0 (keyboard/remote) or STOP playback at ANY time to cancel - stop no longer means "skip to next"
-+ [B][COLOR lime]2.2.3[/B][/COLOR]
++ [B][COLOR lime]2.2.3[/B][/COLOR] [COLOR gold](date not recorded)[/COLOR]
 - source and forum metadata; catalogue tooling
 
 + [B][COLOR lime]2.2.2[/B][/COLOR] [COLOR gold](28-09-2026)[/COLOR]
@@ -275,10 +275,10 @@
 - resolveurl import deferred until a link actually resolves
 - repository.releasebb auto-update catalog taken down; update by installing a zip manually
 
-+ [B][COLOR lime]2.2.1[/B][/COLOR]
++ [B][COLOR lime]2.2.1[/B][/COLOR] [COLOR gold](date not recorded)[/COLOR]
 - Next Page crash fixed
 
-+ [B][COLOR lime]2.2.0[/B][/COLOR]
++ [B][COLOR lime]2.2.0[/B][/COLOR] [COLOR gold](date not recorded)[/COLOR]
 - first rebuild: thread and empty-page crashes fixed, source resolver integrated, AutoPlay entry and trailer menu added
 
 + [B][COLOR lime]2.1.2[/B][/COLOR] [COLOR gold](31-03-2021)[/COLOR]
