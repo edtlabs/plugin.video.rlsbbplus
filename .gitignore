@@ -5,3 +5,4 @@ __pycache__/
 
 # agent/tooling config must never be committed (AGENTS.md)
 .*/
+tools/git-hooks/

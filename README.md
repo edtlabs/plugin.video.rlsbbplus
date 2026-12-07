@@ -21,8 +21,8 @@ Omega, Android 13, arm64-v8a, Python 3.11.
 
 ## Why this is a complete revision
 
-The original `plugin.video.releaseBB` stopped moving in December 2025 while the
-release site and Kodi both kept changing. This is not a new icon on the old code:
+The original `plugin.video.releaseBB` had stopped moving while the release site
+and Kodi both kept changing. This is not a new icon on the old code:
 the scraper, AutoPlay, playback control, subtitles, trailers, artwork, update
 path and key handling have all been rebuilt, and more than forty releases have
 gone into it.
