@@ -264,6 +264,9 @@
 - AutoPlay: "Playback failed" popup on click fixed (menu entry was wrongly marked as playable media)
 - AutoPlay: source list filtered (no internal/junk links) and capped at 30
 - AutoPlay: press 0 (keyboard/remote) or STOP playback at ANY time to cancel - stop no longer means "skip to next"
++ [B][COLOR lime]2.2.3[/B][/COLOR]
+- source and forum metadata; catalogue tooling
+
 + [B][COLOR lime]2.2.2[/B][/COLOR] [COLOR gold](28-09-2026)[/COLOR]
 - verified on Kodi 21.2 Omega (Android 13, arm64-v8a, Python 3.11)
 - cloudflare-aware fetching with retries and longer timeouts (fixes post.rlsbb.in 502/slowness killing listings)
@@ -271,6 +274,12 @@
 - 48-hour on-disk release cache in addon_data for fast re-opens
 - resolveurl import deferred until a link actually resolves
 - repository.releasebb auto-update catalog taken down; update by installing a zip manually
+
++ [B][COLOR lime]2.2.1[/B][/COLOR]
+- Next Page crash fixed
+
++ [B][COLOR lime]2.2.0[/B][/COLOR]
+- first rebuild: thread and empty-page crashes fixed, source resolver integrated, AutoPlay entry and trailer menu added
 
 + [B][COLOR lime]2.1.2[/B][/COLOR] [COLOR gold](31-03-2021)[/COLOR]
 - Kodi 19 compatibility (credits to u/lolage331 on reddit for the help)

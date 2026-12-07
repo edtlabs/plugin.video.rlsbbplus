@@ -205,10 +205,12 @@ It is still honest about where it comes from. The code is a fork of
 
 ## Install
 
-1. In Kodi, open **Settings → Add-ons → Install from zip file** and install the
-   RLSBB+ Repository from <https://edt-labs.xyz/kodi/>.
-2. Open **Add-ons → Install from repository → RLSBB+ Repository → Video add-ons →
-   RLSBB+**.
+1. Open <https://edt-labs.xyz/kodi/> on the device and download the RLSBB+
+   Repository zip shown there (or add that address as a file source in Kodi's
+   **File manager**).
+2. In Kodi, open **Settings → Add-ons → Install from zip file**, choose that
+   repository zip, then open **Add-ons → Install from repository → RLSBB+
+   Repository → Video add-ons → RLSBB+**.
 3. A Real-Debrid, Premiumize or AllDebrid account unlocks the premium mirrors.
    Free links work too.
 
@@ -233,8 +235,7 @@ nothing is playing.
 - Not affiliated with, endorsed by or supported by Bugatsinho, Team Kodi, RLSBB,
   Real-Debrid or any hoster. Please do not ask upstream for help with this
   revision.
-- Not in Kodi's official add-on repository, and it cannot be: Kodi's
-  banned-add-ons list covers this add-on line.
+- Not in Kodi's official add-on repository.
 
 ## Report a bug
 
