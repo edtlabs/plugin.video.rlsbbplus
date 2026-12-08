@@ -13,7 +13,9 @@ What it does, in order:
   2. Compares each add-on with what the live feed already serves. If the files
      changed but the version did NOT, it stops: bump the version first (that is
      the only way Kodi notices an upgrade). Unchanged add-ons are skipped.
-  3. Tags new versions (v<version>), pushes main + tags to the VPS Gitea.
+  3. Checks the publishing host is reachable, then tags new versions
+     (v<version>) and pushes main + tags to the VPS Gitea and to GitHub
+     (`origin`, when that remote exists).
   4. Rebuilds the feed (addons.xml, addons.xml.md5, one zip per add-on) and
      pushes it to the `feed` branch Kodi reads.
   5. Refreshes the install page https://edt-labs.xyz/kodi/ (the repository
@@ -47,6 +49,7 @@ ADDONS = {  # add-on id -> git repo
 }
 REPO_SRC = HERE / "repository.rlsbbplus"
 REMOTE = "gitea"
+ORIGIN = "origin"
 FEED_URL = "https://edt-labs.xyz/kodi/"
 # The host and path behind FEED_URL are deliberately not stored in this repo.
 # Set RLSBB_FEED_HOST (an SSH alias is best) and, if it differs, RLSBB_FEED_DIR.
@@ -77,43 +80,83 @@ def git_rc(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
 
 
-def remote_can_fast_forward(repo: Path) -> bool:
-    """True when <remote>/main is an ancestor of main, so step 3 pushes without --force."""
-    if not git(repo, "rev-parse", "--verify", "-q", f"{REMOTE}/main", check=False).strip():
-        return True  # nothing there yet: a plain push creates the branch
-    return git_rc(repo, "merge-base", "--is-ancestor", f"{REMOTE}/main", "main").returncode == 0
+def has_remote(repo: Path, name: str) -> bool:
+    return name in git(repo, "remote").split()
 
 
-def stale_refs(repo: Path, tag: str) -> list[str]:
-    """Refs that `git push <remote> main <tag>` would reject: main and/or the tag."""
-    stale = [] if remote_can_fast_forward(repo) else ["main"]
-    local = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}", check=False).strip()
-    probe = git_rc(repo, "ls-remote", REMOTE, f"refs/tags/{tag}")
+def preflight_feed_host() -> None:
+    """Stop cleanly before any push when the publishing host is not usable."""
+    probe = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", FEED_HOST,
+         f"test -d {KODI_DIR}"],
+        capture_output=True, text=True,
+    )
     if probe.returncode:
-        sys.exit(f"{repo.name}: cannot read {REMOTE} to check tag {tag}:\n{probe.stderr.strip()}")
-    remote = probe.stdout.strip().split("\t")[0]
-    if local and remote and local != remote:
+        sys.exit(f"feed host {FEED_HOST!r} is unreachable or {KODI_DIR} is not a directory - "
+                 "nothing was pushed or published.\n"
+                 f"  ssh {FEED_HOST} 'test -d {KODI_DIR}'")
+
+
+def remotes_for(repo: Path) -> list[str]:
+    """The remotes step 3 pushes to, public home first."""
+    return [r for r in (ORIGIN, REMOTE) if has_remote(repo, r)]
+
+
+def remote_can_fast_forward(repo: Path, remote: str) -> bool:
+    """True when <remote>/main is an ancestor of main, so step 3 pushes without --force."""
+    if not git(repo, "rev-parse", "--verify", "-q", f"{remote}/main", check=False).strip():
+        return True  # nothing there yet: a plain push creates the branch
+    return git_rc(repo, "merge-base", "--is-ancestor", f"{remote}/main", "main").returncode == 0
+
+
+def stale_refs(repo: Path, tag: str, remote: str) -> list[str]:
+    """Refs that `git push <remote> main <tag>` would reject: main and/or the tag."""
+    stale = [] if remote_can_fast_forward(repo, remote) else ["main"]
+    local = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}", check=False).strip()
+    probe = git_rc(repo, "ls-remote", remote, f"refs/tags/{tag}")
+    if probe.returncode:
+        sys.exit(f"{repo.name}: cannot read {remote} to check tag {tag}:\n{probe.stderr.strip()}")
+    remote_sha = probe.stdout.strip().split("\t")[0]
+    if local and remote_sha and local != remote_sha:
         stale.append(tag)
     return stale
 
 
 def require_refs_in_sync(addons: dict[str, Path], tags: dict[str, str], dry_run: bool) -> None:
-    """Stop before anything is built when the remote refs lag a rewritten history."""
+    """Stop before anything is built when any remote lags a rewritten history."""
     blocked = []
     for addon_id, repo in addons.items():
-        refs = stale_refs(repo, tags[addon_id])
-        if refs:
-            blocked.append((addon_id, repo, refs))
-    for addon_id, repo, refs in blocked:
-        print(f"{addon_id}: {REMOTE} already has a different {' and '.join(refs)}, so the push "
+        for remote in remotes_for(repo):
+            refs = stale_refs(repo, tags[addon_id], remote)
+            if refs:
+                blocked.append((addon_id, repo, remote, refs))
+    for addon_id, repo, remote, refs in blocked:
+        print(f"{addon_id}: {remote} already has a different {' and '.join(refs)}, so the push "
               f"in step 3 would fail after the zips were built.", file=sys.stderr)
-        print(f"  git -C {repo} push --force {REMOTE} " + " ".join(refs), file=sys.stderr)
+        print(f"  git -C {repo} push --force {remote} " + " ".join(refs), file=sys.stderr)
     if not blocked:
         return
     if not dry_run:
         sys.exit("refusing to publish until that push lands")
     print("(dry run: a real publish would refuse until that force-push lands; the list below "
           "still shows what would be published)", file=sys.stderr)
+
+
+def verify_pushed(addons: dict[str, Path], tags: dict[str, str]) -> None:
+    """After step 3, refuse to publish the feed unless every remote has main + the tag."""
+    for addon_id, repo in addons.items():
+        head = git(repo, "rev-parse", "HEAD").strip()
+        tag_sha = git(repo, "rev-parse", f"refs/tags/{tags[addon_id]}").strip()
+        for remote in remotes_for(repo):
+            for ref, want in (("refs/heads/main", head), (f"refs/tags/{tags[addon_id]}", tag_sha)):
+                got = git_rc(repo, "ls-remote", remote, ref)
+                if got.returncode:
+                    sys.exit(f"{addon_id}: cannot read {remote} ({got.stderr.strip() or 'no route'}) "
+                             "- feed not published")
+                sha = got.stdout.strip().split("\t")[0]
+                if sha != want:
+                    sys.exit(f"{addon_id}: {remote} {ref} is {sha or 'missing'} but local is {want} "
+                             "- feed not published")
 
 
 def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
@@ -186,8 +229,12 @@ def main() -> int:
         if branch != "main":
             sys.exit(f"{addon_id}: on branch '{branch}', switch to main first")
         if git(repo, "status", "--porcelain").strip():
-            sys.exit(f"{addon_id}: uncommitted changes - commit them first")
-        git(repo, "fetch", "-q", REMOTE)
+            if not a.dry_run:
+                sys.exit(f"{addon_id}: uncommitted changes - commit them first")
+            print(f"{addon_id}: uncommitted changes (dry run continues; zips come from main)",
+                  file=sys.stderr)
+        for remote in remotes_for(repo):
+            git(repo, "fetch", "-q", remote)
     tags = {addon_id: f"v{VERSION_RE.search(git(repo, 'show', 'main:addon.xml')).group(1)}"
             for addon_id, repo in ADDONS.items()}
     require_refs_in_sync(ADDONS, tags, a.dry_run)
@@ -213,6 +260,8 @@ def main() -> int:
         if zip_files(live_zip) != zip_files(data):
             sys.exit(f"{addon_id}: files changed since {ver} was published, but the version is still {ver}.\n"
                      f"Bump the version (addon.xml, plus README + changelog for RLSBB+), commit, run again.")
+    if not a.dry_run:
+        preflight_feed_host()
     if not changes:
         print("Nothing new to publish: the feed already has these exact versions.")
         if not a.dry_run:
@@ -224,12 +273,14 @@ def main() -> int:
         print("(dry run - nothing changed)")
         return 0
 
-    # 3. tags + push
+    # 3. tags + push to both hosts, then prove both took it
     for addon_id, repo in ADDONS.items():
         tag = tags[addon_id]
         if not git(repo, "tag", "-l", tag).strip():
             git(repo, "tag", tag, "main")
-        git(repo, "push", "-q", REMOTE, "main", tag)
+        for remote in remotes_for(repo):
+            git(repo, "push", "-q", remote, "main", tag)
+    verify_pushed(ADDONS, tags)
 
     # 4. feed commit on top of the existing feed branch
     with tempfile.TemporaryDirectory() as tmp:
