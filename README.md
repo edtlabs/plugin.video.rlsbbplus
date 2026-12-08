@@ -244,6 +244,3 @@ Open an issue at
 which device and version you use, what you did, and what happened. A log or
 screenshot helps.
 
-For a security problem or a report with private details (serial numbers, account
-names, IP addresses), email **noreply@example.invalid** instead — GitHub issues are
-public.
