@@ -185,12 +185,12 @@ def report_bug():
     fixed tracker URL is shown as text to open on a phone or computer."""
     xbmcgui.Dialog().textviewer(
         'Report a bug',
-        'Open this page on a phone or computer to report a bug:\n\n'
+        'Open GitHub Issues on a phone or computer to report a bug:\n\n'
         '[B]%s[/B]\n\n'
         '(a free GitHub account is needed). Say which device and add-on version '
         'you have (version %s), what you did, and what happened.\n\n'
-        'No account, a security problem, or a report with private details? '
-        'Email [B]noreply@example.invalid[/B] instead.' % (BUG_URL, version))
+        'Keep serial numbers, account names and IP addresses out of the issue - '
+        'GitHub issues are public.' % (BUG_URL, version))
 
 
 def MainMenu():  # homescreen

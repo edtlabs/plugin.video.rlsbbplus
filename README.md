@@ -14,10 +14,10 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.16** — the fork's own News & Updates and Donate (ETH) windows, with a
-scannable QR drawn offline, plus AutoPlay that remembers Real-Debrid 451 links,
-dead hosts, gone files and hosts with no free route. Verified on Kodi 21.2
-Omega, Android 13, arm64-v8a, Python 3.11.
+**2.3.17** — the "Report a bug" window is GitHub-only now (no email; issues are
+public), on top of the fork's own News & Updates and Donate (ETH) windows with a
+scannable QR drawn offline, and AutoPlay that remembers Real-Debrid 451 links,
+dead hosts, gone files and hosts with no free route.
 
 ## Why this is a complete revision
 
@@ -202,6 +202,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.14 | "Old" search results open on the live domain |
 | 2.3.15 | "Report a bug" entry on the main menu |
 | 2.3.16 | News & Updates and Donate (ETH) windows with an offline QR; AutoPlay failure memory for 451 links, dead hosts, gone files and hosts with no free route; GitHub issue and source links |
+| 2.3.17 | "Report a bug" is GitHub-only: the email offer is gone and issues are the support channel |
 
 ## Install
 
@@ -244,3 +245,6 @@ Open an issue at
 which device and version you use, what you did, and what happened. A log or
 screenshot helps.
 
+Please keep serial numbers, account names and IP addresses out of an issue —
+GitHub issues are public. If a report needs them, open the issue without those
+details and say so.

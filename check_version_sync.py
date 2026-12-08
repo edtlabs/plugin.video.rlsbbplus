@@ -41,7 +41,8 @@ README_HEADLINE_RE = re.compile(r'^\*\*([\d.]+)\*\*', re.M)
 # plugin.video.rlsbbplus-2.2.16.zip — a version typed into a filename
 README_ZIP_RE = re.compile(r'plugin\.video\.rlsbbplus-([\d.]+)\.zip')
 # + [B][COLOR lime]2.2.16[/B][/COLOR] [COLOR gold](03-10-2026)[/COLOR]
-CHANGELOG_ENTRY_RE = re.compile(r'^\+\s*\[B\]\[COLOR \w+\]([\d.]+)\[/B\]', re.M)
+# (the same shape starts addon.xml <news>, after XML entity decoding)
+VERSION_HEADER_RE = re.compile(r'^\s*\+\s*\[B\]\[COLOR \w+\]([\d.]+)\[/B\]', re.M)
 
 
 def read(path):
@@ -100,6 +101,29 @@ def check_readme(version, errors):
             'version number' % ', '.join(stale))
 
 
+def check_news(version, errors):
+    """The in-app News & Updates notes have to lead with the shipped version.
+
+    Kodi shows addon.xml's <news> in the add-on's own window, so a bump that
+    forgets the entry leaves users reading the previous release even though
+    every other file agrees.
+    """
+    try:
+        root = ET.parse(ADDON_XML).getroot()
+    except ET.ParseError:
+        return  # check_xml already reports the broken file
+    news = root.find('.//news')
+    text = (news.text or '') if news is not None else ''
+    match = VERSION_HEADER_RE.search(text)
+    if not match:
+        errors.append('addon.xml <news> has no "+ [B][COLOR ...]x.y.z[/B]" entry')
+        return
+    if match.group(1) != version:
+        errors.append(
+            'addon.xml <news> newest entry is %s but addon.xml says %s — add the '
+            '%s news entry' % (match.group(1), version, version))
+
+
 def check_changelog(version, errors):
     lines = read(CHANGELOG).split('\n')
 
@@ -107,7 +131,7 @@ def check_changelog(version, errors):
     # with nothing under it can be told apart from a real second entry.
     sections = []
     for number, line in enumerate(lines, start=1):
-        match = CHANGELOG_ENTRY_RE.match(line)
+        match = VERSION_HEADER_RE.match(line)
         if match:
             sections.append({'version': match.group(1), 'line': number, 'bullets': 0})
         elif sections and line.lstrip().startswith('-'):
@@ -138,6 +162,7 @@ def main():
     errors = []
     check_xml(errors)
     check_readme(version, errors)
+    check_news(version, errors)
     check_changelog(version, errors)
 
     print('addon.xml version: %s' % version)
@@ -148,7 +173,8 @@ def main():
         print('\n%d problem(s). addon.xml is the source of truth; bump it '
               'first, then bring the other files to it.' % len(errors))
         return 1
-    print('\nOK: addon.xml, README.md and changelog.txt all say %s' % version)
+    print('\nOK: addon.xml (version + news), README.md and changelog.txt all say %s'
+          % version)
     return 0
 
 

@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.17[/B][/COLOR] [COLOR gold](08-12-2026)[/COLOR]
+- NEW the "Report a bug" window is GitHub-only: it no longer offers email for private or security reports, keeps the issue tracker URL and the add-on version, and asks for serial numbers, account names and IP addresses to stay out of a public issue. GitHub Issues is the support channel
+- regression test: test_report_bug.py rejects any email address (or the word email) in the dialog and requires the public-issues warning
+
 + [B][COLOR lime]2.3.16[/B][/COLOR] [COLOR gold](07-12-2026)[/COLOR]
 - NEW AutoPlay now remembers the source links Real-Debrid answered 451 ("infringing_file") for, and skips them, instead of re-attempting them at the top of every run and every start. Keyed on the source URL with the same normalisation as the skip list (so http/https, a query string or a .html wrapper are one entry), kept 14 days because RD does re-cache files, and off with the rest of the source memory when autoplay.memory is false
 - NEW a host whose free pass can only fail - its own resolver wants an account, or there is none - is remembered, and the second resolve pass is skipped for it. Before, every source from such a host paid a resolver round trip of up to 25 s to learn the same thing again. Learned from what that pass actually answered (not a hard-coded host list), expires after 30 days so a host that gains a free resolver is tried again
