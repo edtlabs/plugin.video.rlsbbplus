@@ -19,7 +19,7 @@
 - regression test: test_fork_identity.py now asserts the News window carries no upstream link and reads its notes from this add-on, and checks the QR encoder against digests verified module-for-module with libqrencode 4.1.1
 
 + [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
-- NEW "Report a bug" entry on the main menu: shows the issue tracker URL and noreply@example.invalid for private or security reports. The URL is fixed in the code; nothing is sent from the box
+- NEW "Report a bug" entry on the main menu: shows the issue tracker URL. The URL is fixed in the code; nothing is sent from the box
 - regression test: test_report_bug.py
 
 + [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]

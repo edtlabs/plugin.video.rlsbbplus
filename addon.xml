@@ -36,7 +36,7 @@
 - NEW the 2.3.16 build moves bug reports and the public source to GitHub: the Report a bug entry, the News window's Report a bug and Source buttons, and the add-on's Source/Website metadata open https://github.com/edtlabs/plugin.video.rlsbbplus
 
 + [B][COLOR lime]2.3.15[/B][/COLOR] [COLOR gold](05-12-2026)[/COLOR]
-- NEW &quot;Report a bug&quot; on the main menu shows where to report problems (the issue tracker, or noreply@example.invalid for private reports)
+- NEW &quot;Report a bug&quot; on the main menu shows where to report problems (the issue tracker)
 
 + [B][COLOR lime]2.3.14[/B][/COLOR] [COLOR gold](04-12-2026)[/COLOR]
 - FIXED search results the site marks as "old" opening nothing: they were linked to old3.proxybb.com, which does not resolve, while every other result was linked on the live domain. They now open on the live rlsbb domain too
