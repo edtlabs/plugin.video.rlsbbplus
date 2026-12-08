@@ -44,11 +44,11 @@
 - FIXED a season-pack-shaped result ("... S01 1080p ...") being routed to mode GetPack, whose scraper and dispatcher entry were removed earlier, so clicking it did nothing at all. Both the search results and the tv-packs category listings open through GetLinks now
 - a search with no usable results says so ("No results for ...") instead of showing a folder whose only entry is "Next Page"
 - restored the OpenSubtitles placeholder guard in service.py. It was hand-deployed to the box on 2026-11-15, never committed, and the 2.3.9-2.3.11 releases replaced service.py on 26-11 - so the one-cue "Become OpenSubtitles.org VIP Member" advert could again be written to the cache and attached over a working subtitle. A downloaded file with the advert markers or fewer than 5 cues is now refused and the current subtitle is kept
-- the search and deleted-release fixes are what ran on the Test-Box as a hand-installed hotfix on 2026-12-04 (verified there: search for "tupac tapes" lists S01E05, that page opens 33 sources, the dead E01-E04 URL returns nothing and logs "is gone")
+- the search and deleted-release fixes are what ran on a test Android TV box as a hand-installed hotfix on 2026-12-04 (verified there: search for "tupac tapes" lists S01E05, that page opens 33 sources, the dead E01-E04 URL returns nothing and logs "is gone")
 - regression tests: test_search_filter.py, test_gone_release.py
 
 + [B][COLOR lime]2.3.11[/B][/COLOR] [COLOR gold](26-11-2026)[/COLOR]
-- FIXED trailers never opening: the SmartTube hand-off was hard-wired to the stock app id org.smarttube.stable. The X88Pro has SmartTube-Tech (org.smarttube.tech), so every trailer ended in "StartActivity: ExceptionOccurred launching org.smarttube.stable" right after the "Playing trailer" notice (box log, 26 Nov)
+- FIXED trailers never opening: the SmartTube hand-off was hard-wired to the stock app id org.smarttube.stable. The test box has SmartTube-Tech (org.smarttube.tech), so every trailer ended in "StartActivity: ExceptionOccurred launching org.smarttube.stable" right after the "Playing trailer" notice (box log, 26 Nov)
 - the installed SmartTube app is now detected from Kodi's Android app list (androidapp://sources/apps/): SmartTube-Tech first, then stock SmartTube (org.smarttube.stable/.beta, older com.liskovsoft.smarttubetv ids), then any app id containing "smarttube". With none installed, trailers play through the YouTube addon instead of failing silently
 - new setting under Trailer player: SmartTube app id (default auto = detect; type an id to force one)
 
