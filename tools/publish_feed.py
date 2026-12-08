@@ -168,13 +168,16 @@ def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
 
 
 def build_repo_zip() -> tuple[str, str, bytes]:
-    xml = (REPO_SRC / "addon.xml").read_text()
-    assert FEED_URL in xml, "tools/repository.rlsbbplus/addon.xml must point at " + FEED_URL
+    """Built from main like the add-ons, so a dirty tree cannot change the bytes."""
+    rel = REPO_SRC.relative_to(RLSBB).as_posix()
+    xml = git(RLSBB, "show", f"main:{rel}/addon.xml")
+    assert FEED_URL in xml, f"{rel}/addon.xml must point at " + FEED_URL
     ver = VERSION_RE.search(xml).group(1)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(REPO_SRC.iterdir()):
-            z.writestr(f"repository.rlsbbplus/{f.name}", f.read_bytes())
+        for name in sorted(git(RLSBB, "ls-tree", "--name-only", f"main:{rel}").split()):
+            z.writestr(f"repository.rlsbbplus/{name}",
+                       git(RLSBB, "show", f"main:{rel}/{name}", binary=True))
     return xml, ver, buf.getvalue()
 
 
