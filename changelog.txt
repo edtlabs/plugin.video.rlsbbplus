@@ -1,3 +1,9 @@
++ [B][COLOR lime]2.3.19[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
+- FIXED the 12-dead-in-a-row stop being switched off for the whole fresh list in 2.3.18. At the limit AutoPlay now skips the rest of the fresh links and goes straight to the held-back group, where the 12-dead stop still applies, so a page full of dead links cannot grind through every resolver timeout before the remembered links get their turn
+- a malformed source entry is logged ("not attemptable") instead of being dropped in silence
+- internal: "no resolver claims" and "No Video Link Found" are gone from `_UNREACHABLE_HINTS`; only `_NO_ROUTE_HINTS` names them now, so `_is_host_unreachable()` cannot re-create the false dead-host note
+- regression test: test_autoplay_attempt_order.py now also checks the skip-to-held-back path and test_verdicts_and_dead_hosts.py pins no_route apart from an unreachable host
+
 + [B][COLOR lime]2.3.18[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
 - FIXED AutoPlay starting a new release at 46-48% on the corner dialog, and sometimes finding nothing to play at all. The failure memory (Real-Debrid 451, a gone file, a host that did not answer) dropped those links before the attempt list was numbered: on a 114-link Beat Bobby Flay release the first real attempt was #53, so the dialog opened at 46%, and a page that was mostly remembered had nothing left to try
 - remembered links now go to the END of the attempt list instead of out of it. Fresh links are still tried first, so a working run costs the same; the held-back links get their turn only when nothing fresh played, so a stale 451 or a host that was down for a minute can no longer leave a release with no sources

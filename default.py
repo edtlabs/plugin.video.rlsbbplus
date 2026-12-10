@@ -3078,6 +3078,8 @@ def _split_attempt_sources(sources):
         try:
             link, host = entry[0], entry[1]
         except (IndexError, TypeError):
+            addon.log('AUTOPLAY: malformed source entry, not attemptable: %r'
+                      % (entry,))
             continue
         if is_source_refused(link) or is_source_stale(link) or host_is_dead(host):
             held_back.append((link, host))
@@ -3252,9 +3254,9 @@ def order_sources_by_memory(url, sources):
 
 # A host the box cannot reach at all. These answers are about the host, not
 # about one file, so no resolver pass can change them: DNS has no address,
-# the connection is refused, or there is no route.
+# the connection is refused, or there is no route. "No free resolver" is NOT
+# here - that is _NO_ROUTE_HINTS, and it says nothing about the host.
 _UNREACHABLE_HINTS = (
-    'no resolver', 'no video link found',
     'name or service not known', 'nodename nor servname',
     'getaddrinfo failed', 'temporary failure in name resolution',
     'could not resolve host', 'no address associated with hostname',
@@ -3779,9 +3781,12 @@ def AutoPlay(url, img=None, plot=''):
         host_fails = {}
         dead_streak = 0
         played = False
+        skip_fresh = False
         for idx, (link, host) in enumerate(sources):
             if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
+            if skip_fresh and idx < fresh_total:
+                continue
             if fresh_total and idx == fresh_total:
                 # every fresh link has had its turn and nothing played: the
                 # remembered ones get theirs now
@@ -3844,11 +3849,14 @@ def AutoPlay(url, img=None, plot=''):
                     note_refused_source(link)
                 if dead_streak >= DEAD_STREAK_LIMIT:
                     if held_back and idx + 1 <= fresh_total:
-                        # the held-back links are the rest of this release's
-                        # hope: do not abandon them before they are reached
-                        addon.log('AUTOPLAY: %d dead in a row - the %d '
-                                  'held-back source(s) still get their turn'
+                        # do not resolve the rest of a dead fresh list just to
+                        # reach the held-back group: skip straight to it, and
+                        # keep the 12-dead stop working inside that group
+                        addon.log('AUTOPLAY: %d dead in a row - skipping the '
+                                  'rest of the fresh list, then trying the %d '
+                                  'held-back source(s)'
                                   % (dead_streak, len(held_back)))
+                        skip_fresh = True
                         dead_streak = 0
                     else:
                         addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
