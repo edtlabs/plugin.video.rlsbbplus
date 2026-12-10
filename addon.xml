@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.20" name="RLSBB+" provider-name="Cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.21" name="RLSBB+" provider-name="Cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,10 @@
     <source>https://github.com/edtlabs/plugin.video.rlsbbplus</source>
     <website>https://github.com/edtlabs/plugin.video.rlsbbplus</website>
     <repo>https://github.com/edtlabs/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.20[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.21[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
+- FIX the continue prompt no longer mistakes a lookalike release for yours (&quot;The View&quot; vs &quot;The Voice&quot;, &quot;The Equalizer 3&quot; vs 2): words like &quot;the&quot;, &quot;show&quot; and &quot;series&quot; and the quality words do not count, and a sequel or year number that differs blocks the match
+- FIX it stays out of an AutoPlay run and never stacks on another dialog
++ [B][COLOR lime]2.3.20[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
 - NEW a video stopped by a restart, an app kill, a crash or an update now offers &quot;Continue watching? You stopped at 12:34 of 43:21&quot; the next time you start the same release. Yes seeks back there, No starts from the beginning. The position is saved every 20 seconds and on stop, so it survives a Kodi restart
 - the immediate &quot;resume from ...?&quot; prompt is unchanged; both use the same setting
 + [B][COLOR lime]2.3.19[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]

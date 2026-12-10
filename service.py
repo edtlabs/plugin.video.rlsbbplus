@@ -476,8 +476,6 @@ def _continue_is_usable(point, now=None):
         return False
     if not _continue_worth_saving(elapsed, total):
         return False
-    if point.get('ended'):
-        return False
     now = time.time() if now is None else float(now)
     age = now - ts
     return CONTINUE_MIN_AGE <= age <= CONTINUE_MAX_AGE
@@ -501,7 +499,7 @@ def save_continue_point(path, title, elapsed, total):
             return
         data = {'path': path or '', 'title': title or '',
                 'elapsed': float(elapsed or 0), 'total': float(total or 0),
-                'ts': time.time(), 'ended': 0}
+                'ts': time.time()}
         tmp = CONTINUE_FILE + '.tmp'
         with open(tmp, 'w') as fh:
             fh.write(json.dumps(data))
@@ -523,8 +521,10 @@ def clear_continue_point():
 # WHICH show this is, so they must not make two different shows look alike.
 _CONTINUE_GENERIC = set(
     '1080p 2160p 720p 480p 540p 576p 4k uhd web webrip webdl hdtv bluray '
-    'bdrip brrip remux x264 x265 h264 h265 hevc aac ac3 ddp mkv mp4 avi html'
+    'bdrip brrip remux x264 x265 h264 h265 hevc aac ac3 ddp mkv mp4 avi html '
+    'the and with show series movie season episode'
     .split())
+_CONTINUE_RESOLUTIONS = set('480 540 576 720 1080 2160 264 265'.split())
 
 
 def _continue_title_words(text):
@@ -537,6 +537,24 @@ def _continue_title_words(text):
             continue
         words.add(word)
     return words
+
+
+def _continue_numbers(text):
+    """Sequel or year numbers that must agree (1080p vs 2160p must not block)."""
+    nums = set()
+    try:
+        base = os.path.basename((text or '').split('?')[0].split('#')[0])
+        base = re.sub(r'\.(html?|mkv|mp4|avi)$', '', base, flags=re.I)
+        for token in re.split(r'[^0-9a-z]+', base.lower()):
+            if not token.isdigit() or token in _CONTINUE_RESOLUTIONS:
+                continue
+            if len(token) == 4 and token[:2] in ('19', '20'):
+                nums.add(token)
+            elif len(token) == 1 and token != '0':
+                nums.add(token)
+    except Exception:
+        pass
+    return nums
 
 
 def _continue_matches(point, path, title):
@@ -555,6 +573,9 @@ def _continue_matches(point, path, title):
             ea, eb = _episode_of(old), _episode_of(new)
             if ea and eb and ea != eb:
                 continue
+            na, nb = _continue_numbers(old), _continue_numbers(new)
+            if na and nb and not (na & nb):
+                continue   # The Equalizer 3 is not The Equalizer 2
             a, b = _continue_title_words(old), _continue_title_words(new)
             if not a or not b:
                 continue
@@ -974,6 +995,13 @@ class RBBPlayer(xbmc.Player):
         simply playing does not ask about itself.
         """
         if self._continue_checked:
+            return
+        # The same guards as offer_resume(): never open a yesno over AutoPlay's
+        # progress window (nested modals froze the box on 2026-10-05), and
+        # never ask about a video AutoPlay chose by itself.
+        if _autoplay_owns_playback() or _autoplay_recently_active():
+            return
+        if _modal_dialog_open():
             return
         try:
             if not self.isPlayingVideo():

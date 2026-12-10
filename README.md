@@ -14,10 +14,11 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.20** — AutoPlay no longer drops the links it remembers as failed: they
-are tried last, the corner dialog starts at Source 1, and a dead-streak stop
-still cuts a bad list short. A video stopped by a restart, kill or update now
-offers "Continue watching?" at the saved position the next time you start it.
+**2.3.21** — AutoPlay no longer drops the links it remembers as failed: they
+are tried last, and the corner dialog starts at Source 1. A video stopped by a
+restart, kill or update now offers "Continue watching?" at the saved position
+the next time you start it. The offer ignores lookalike titles and sequel
+numbers, and stays out of AutoPlay's own dialogs.
 
 ## Why this is a complete revision
 
@@ -206,6 +207,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.18 | Remembered links are tried last, not dropped: no more 46-48% start or "no sources"; a missing free resolver no longer marks a host dead |
 | 2.3.19 | Dead-streak stop still cuts a bad fresh list short and jumps to the remembered links; malformed sources are logged |
 | 2.3.20 | Continue point survives a restart: the next play of the release asks Yes/No to continue from where it stopped |
+| 2.3.21 | The continue offer cannot match a lookalike release, and never stacks on AutoPlay's dialog |
 
 ## Install
 
