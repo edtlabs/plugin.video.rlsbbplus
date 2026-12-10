@@ -58,7 +58,7 @@
         <setting id="subtitle.sitesubs" type="action" label="Load site subtitle for playing video now" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=sitesubs)" />
         <setting type="lsep" label="Playback end / resume" />
         <setting id="replay.guard" type="bool" label="Stop instead of replaying when a video ends" default="true" />
-        <setting id="resume.prompt" type="bool" label="Ask Yes/No to resume when a video stops early" default="true" />
+        <setting id="resume.prompt" type="bool" label="Ask Yes/No to resume a stopped video, or continue it after a restart" default="true" />
         <setting type="lsep" label="AutoPlay" />
         <setting id="autoplay.memory" type="bool" label="Remember which source worked last time and try it first" default="true" />
         <setting id="autoplay.cancel" type="action" label="STOP AutoPlay now (same as pressing 0)" enable="true" action="RunPlugin(plugin://plugin.video.rlsbbplus/?mode=autoplay_cancel)" />

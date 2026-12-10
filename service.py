@@ -23,6 +23,7 @@ import shutil
 import time
 import base64
 import gzip
+import json
 import threading
 
 import xbmc
@@ -435,6 +436,135 @@ REPLAY_GUARD_WINDOW = 20       # s - same file restarting this soon = a replay
 REPLAY_GUARD_SECONDS = 30      # s - a "restart" already past this is a new play
 RESUME_PROMPT_TIMEOUT = 30     # s - the yes/no dialog closes itself
 
+# ---------------------------------------------------------------------------
+# Continue point: where an interrupted video stopped, kept on disk
+# ---------------------------------------------------------------------------
+# The resume prompt above only works while the service is alive. A Kodi
+# restart, an app kill or an update that restarts the add-on loses it, and the
+# next start of the same video begins at 0:00. This small file survives that:
+# the position is written every 20 s and again on stop, and the next play of
+# the same release asks "continue from here?" with a Yes/No dialog.
+CONTINUE_FILE = os.path.join(DATA_PATH, 'continue_point.json')
+CONTINUE_SAVE_EVERY = 20          # s between position saves while playing
+CONTINUE_MIN_AGE = 30             # s - younger than this is this playback
+CONTINUE_MIN_ELAPSED = 60         # s - nothing worth continuing before this
+CONTINUE_MIN_REMAINING = 120      # s - near the end means finished, not paused
+CONTINUE_MAX_AGE = 7 * 24 * 3600  # s - a week-old point is not offered
+CONTINUE_PROMPT_TIMEOUT = 30      # s - the yes/no dialog closes itself
+
+
+def _continue_worth_saving(elapsed, total):
+    """Is this position worth writing to disk?"""
+    try:
+        elapsed = float(elapsed or 0)
+        total = float(total or 0)
+    except (TypeError, ValueError):
+        return False
+    return (elapsed >= CONTINUE_MIN_ELAPSED and total > 0
+            and (total - elapsed) >= CONTINUE_MIN_REMAINING)
+
+
+def _continue_is_usable(point, now=None):
+    """Should a saved point be offered on the next start?"""
+    if not isinstance(point, dict):
+        return False
+    try:
+        elapsed = float(point.get('elapsed') or 0)
+        total = float(point.get('total') or 0)
+        ts = float(point.get('ts') or 0)
+    except (TypeError, ValueError):
+        return False
+    if not _continue_worth_saving(elapsed, total):
+        return False
+    if point.get('ended'):
+        return False
+    now = time.time() if now is None else float(now)
+    age = now - ts
+    return CONTINUE_MIN_AGE <= age <= CONTINUE_MAX_AGE
+
+
+def load_continue_point():
+    try:
+        with open(CONTINUE_FILE, 'r') as fh:
+            data = json.loads(fh.read())
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def save_continue_point(path, title, elapsed, total):
+    """Write the current position, so a restart can offer to continue."""
+    try:
+        if (ADDON.getSetting('resume.prompt') or 'true') != 'true':
+            return
+        if not _continue_worth_saving(elapsed, total):
+            return
+        data = {'path': path or '', 'title': title or '',
+                'elapsed': float(elapsed or 0), 'total': float(total or 0),
+                'ts': time.time(), 'ended': 0}
+        tmp = CONTINUE_FILE + '.tmp'
+        with open(tmp, 'w') as fh:
+            fh.write(json.dumps(data))
+        os.rename(tmp, CONTINUE_FILE)
+    except Exception as e:
+        log('continue point save failed: %s' % e, xbmc.LOGWARNING)
+
+
+def clear_continue_point():
+    """The video was continued, declined or finished: forget the point."""
+    try:
+        if os.path.isfile(CONTINUE_FILE):
+            os.remove(CONTINUE_FILE)
+    except Exception:
+        pass
+
+
+# Words that appear on nearly every release filename. They say nothing about
+# WHICH show this is, so they must not make two different shows look alike.
+_CONTINUE_GENERIC = set(
+    '1080p 2160p 720p 480p 540p 576p 4k uhd web webrip webdl hdtv bluray '
+    'bdrip brrip remux x264 x265 h264 h265 hevc aac ac3 ddp mkv mp4 avi html'
+    .split())
+
+
+def _continue_title_words(text):
+    """The show-name words in a path or title, without quality/source noise."""
+    words = set()
+    for word in _release_key(text or ''):
+        if word in _CONTINUE_GENERIC:
+            continue
+        if re.match(r'^s\d{1,3}(e\d{1,3})?$', word):
+            continue
+        words.add(word)
+    return words
+
+
+def _continue_matches(point, path, title):
+    """Is the saved point about the video that is starting now?
+
+    The path and the title are each tried, so an opaque host link can still be
+    matched by its title. An episode token that differs on both sides means a
+    different episode, full stop; quality and source words are ignored, so a
+    page of 1080p/WEB/x264 links cannot make two shows look the same.
+    """
+    try:
+        pairs = ((point.get('path'), path), (point.get('title'), title))
+        for old, new in pairs:
+            if not old or not new:
+                continue
+            ea, eb = _episode_of(old), _episode_of(new)
+            if ea and eb and ea != eb:
+                continue
+            a, b = _continue_title_words(old), _continue_title_words(new)
+            if not a or not b:
+                continue
+            shared = len(a & b)
+            if shared and shared >= max(1, int(min(len(a), len(b)) * 0.6)):
+                return True
+    except Exception:
+        pass
+    return False
+
 
 def _release_key(url):
     """The release a link belongs to, as comparable words.
@@ -626,6 +756,7 @@ def offer_resume(item, already_asked):
         return False
     if not answer:
         log('resume declined')
+        clear_continue_point()
         return False
     resume_playback((path, elapsed, title))
     return True
@@ -654,6 +785,8 @@ class RBBPlayer(xbmc.Player):
         self._ended_at = 0.0      # when playback ended naturally
         self._asked = set()       # (path, position) pairs already offered
         self.pending_resume = None
+        self._continue_saved = 0.0    # last time the position was written
+        self._continue_checked = False  # asked about the point for this play
 
     # -- position tracking --------------------------------------------------
     def sample_position(self):
@@ -669,6 +802,10 @@ class RBBPlayer(xbmc.Player):
                 self._title = tag.getTitle() or ''
             except Exception:
                 pass
+            if time.time() - self._continue_saved >= CONTINUE_SAVE_EVERY:
+                self._continue_saved = time.time()
+                save_continue_point(self._path, self._title,
+                                    self._position, self._total)
         except Exception:
             pass
 
@@ -787,6 +924,11 @@ class RBBPlayer(xbmc.Player):
         self.handled.clear()
         self._replay_guard()
         try:
+            save_continue_point(self._path, self._title,
+                                self._position, self._total)
+        except Exception:
+            pass
+        try:
             self._queue_resume()
         except Exception as e:
             log('resume queue error: %s' % e, xbmc.LOGWARNING)
@@ -796,6 +938,7 @@ class RBBPlayer(xbmc.Player):
         # natural end: remember when, so a same-file restart is catchable
         self._ended_at = time.time()
         self.pending_resume = None
+        clear_continue_point()
 
     def onPlayBackError(self):
         self.handled.clear()
@@ -813,6 +956,7 @@ class RBBPlayer(xbmc.Player):
             f = self.getPlayingFile()
             if f != self._poll_key:
                 self._poll_key = f
+                self._continue_checked = False
                 self.sample_position()
                 self._maybe_autoload()
             else:
@@ -820,6 +964,64 @@ class RBBPlayer(xbmc.Player):
             self._replay_guard()
         except Exception:
             pass
+
+    def present_continue(self):
+        """Offer the saved position of this release, once per playback.
+
+        Runs from the main loop, never from a player callback. The point is
+        only offered when it is older than this playback, about the same
+        release, and still inside the usable range - so a video that is
+        simply playing does not ask about itself.
+        """
+        if self._continue_checked:
+            return
+        try:
+            if not self.isPlayingVideo():
+                return
+            if float(self.getTime() or 0.0) < 3:
+                return  # let the stream start before asking
+        except Exception:
+            return
+        point = load_continue_point()
+        if not point:
+            self._continue_checked = True
+            return
+        path = self.getPlayingFile() or ''
+        try:
+            title = self.getVideoInfoTag().getTitle() or ''
+        except Exception:
+            title = ''
+        if not _continue_matches(point, path, title):
+            self._continue_checked = True
+            return
+        if not _continue_is_usable(point):
+            self._continue_checked = True
+            return
+        self._continue_checked = True
+        elapsed = float(point.get('elapsed') or 0)
+        total = float(point.get('total') or 0)
+        log('continue point: %s stopped at %s of %s'
+            % (title or os.path.basename(path), _hhmmss(elapsed), _hhmmss(total)))
+        try:
+            answer = xbmcgui.Dialog().yesno(
+                'Continue watching?',
+                title or os.path.basename(path),
+                'You stopped at %s of %s. Continue from there?'
+                % (_hhmmss(elapsed), _hhmmss(total)),
+                nolabel='No', yeslabel='Yes', autoclose=CONTINUE_PROMPT_TIMEOUT)
+        except Exception as e:
+            log('continue dialog failed: %s' % e, xbmc.LOGWARNING)
+            return
+        clear_continue_point()
+        if not answer:
+            log('continue declined - starting from the beginning')
+            return
+        try:
+            self.seekTime(elapsed)
+            log('continue: %s from %s'
+                % (os.path.basename(path), _hhmmss(elapsed)))
+        except Exception as e:
+            log('continue seek failed: %s' % e, xbmc.LOGWARNING)
 
     def present_resume(self):
         """Show a queued resume prompt from the main loop (not a callback)."""
@@ -870,6 +1072,7 @@ def _adopt_running_playback(player):
             if k:
                 player.handled.add(k)
         player._poll_key = f
+        player._continue_checked = True   # do not ask about the video already on
         player.sample_position()
         log('started during playback - carrying on with %s, subtitles untouched'
             % (os.path.basename(f.split('?')[0]) or 'the current video'))
@@ -913,6 +1116,10 @@ def main():
             player.poll()
         except Exception as e:
             log('poll error: %s' % e, xbmc.LOGWARNING)
+        try:
+            player.present_continue()
+        except Exception as e:
+            log('present_continue error: %s' % e, xbmc.LOGWARNING)
         try:
             player.present_resume()
         except Exception as e:
