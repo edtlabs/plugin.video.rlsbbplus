@@ -3063,6 +3063,29 @@ def host_is_dead(host):
         return False
 
 
+def _split_attempt_sources(sources):
+    """Split one AutoPlay attempt list into (fresh, held_back).
+
+    The failure memory (a Real-Debrid 451, a file that was gone, a host that
+    did not answer) means "this failed before", not "hide it for ever". The
+    caller tries `fresh` first and puts `held_back` after it, so the count on
+    the dialog starts at the first link that can really play, and a memory
+    that has gone stale cannot leave a release with nothing to try. The order
+    inside each group is kept.
+    """
+    fresh, held_back = [], []
+    for entry in sources:
+        try:
+            link, host = entry[0], entry[1]
+        except (IndexError, TypeError):
+            continue
+        if is_source_refused(link) or is_source_stale(link) or host_is_dead(host):
+            held_back.append((link, host))
+        else:
+            fresh.append((link, host))
+    return fresh, held_back
+
+
 # Hosts with no free route at all: the host's own resolver wants a paid account
 # or there is none, so the second (universal-excluded) pass can only fail - a
 # wasted round trip of up to RESOLVE_TIMEOUT seconds on every source from that
@@ -3167,7 +3190,7 @@ def note_source_result(url, host, ok, verdict=None):
     try:
         if control.setting('autoplay.memory') == 'false':
             return
-        if verdict in ('rd_uncached', 'stale'):
+        if verdict in ('rd_uncached', 'stale', 'no_route'):
             return
         memory = load_source_memory()
         key = _release_key(url)
@@ -3239,6 +3262,14 @@ _UNREACHABLE_HINTS = (
     'network is unreachable', 'no route to host',
 )
 
+# There is no free route for this host: ResolveURL has no resolver that claims
+# it, or the host's own resolver found no stream. The host is NOT dead - its
+# page answered, and Real-Debrid may still hold a file there - so this answer
+# must not land in dead_hosts.json or stop the rest of the host's links.
+_NO_ROUTE_HINTS = (
+    'no resolver claims', 'no video link found',
+)
+
 # The host is fine, this one file is not: removed, 404/410, or dropped from the
 # debrid cache. Real-Debrid's `hoster_unavailable` is deliberately NOT here -
 # that one means the hoster is temporarily down, which is transient.
@@ -3263,9 +3294,11 @@ def _classify_resolve_error(exc):
 
     'rd_uncached' - Real-Debrid 451 infringing_file: the host is premium but
                     this file is not in the cache, so it can never play here.
-    'host_dead'   - the host itself did not answer: no resolver claims it, DNS
-                    is gone, the connection is refused. Nothing else can be
-                    tried for it, so the host is skipped after a few of these.
+    'no_route'    - there is no free resolver for this host, or its resolver
+                    found no stream. The host answered; it is not dead.
+    'host_dead'   - the host itself did not answer: DNS is gone, the connection
+                    is refused, there is no route. Nothing else can be tried
+                    for it, so the host is skipped after a few of these.
     'stale'       - the host is fine but this file is gone: 404/410, removed,
                     or dropped from the debrid cache. The link is retired, the
                     host is not blamed.
@@ -3274,6 +3307,8 @@ def _classify_resolve_error(exc):
     text = str(exc).lower()
     if 'infringing_file' in text or 'real debrid error: 451' in text:
         return 'rd_uncached'
+    if any(hint in text for hint in _NO_ROUTE_HINTS):
+        return 'no_route'
     if any(hint in text for hint in _UNREACHABLE_HINTS):
         return 'host_dead'
     if any(hint in text for hint in _STALE_ERROR_HINTS):
@@ -3320,7 +3355,7 @@ def _hmf_resolve(link, include_universal):
     try:
         hmf = resolveurl.HostedMediaFile(url=link, include_universal=include_universal)
         if not hmf:
-            return None, 'host_dead', 'no resolver claims %s' % link
+            return None, 'no_route', 'no resolver claims %s' % link
         direct = hmf.resolve(include_universal=include_universal)
         if direct and _is_asset_url(direct):
             return None, 'host_dead', ('resolver returned a page asset, not a video: %s'
@@ -3371,13 +3406,18 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT, should_stop=None):
                 if should_stop and should_stop():
                     out['verdict'] = 'cancelled'
                     return
-                if verdict == 'host_dead' and _is_host_unreachable(err):
-                    # DNS gone, refused, no route: the free pass asks the same
-                    # host and cannot get another answer, so it would only
-                    # spend a resolver round trip to learn the same thing.
-                    addon.log('AUTOPLAY: %s is unreachable (%s) - the free pass '
-                              'cannot fix that' % (host, err))
-                    out['verdict'], out['error'] = 'host_dead', err
+                if verdict == 'no_route' or (verdict == 'host_dead'
+                                             and _is_host_unreachable(err)):
+                    # No free resolver for this host, or a host that cannot be
+                    # reached at all: the free pass asks the same place and
+                    # cannot get another answer. A no_route answer is NOT a
+                    # dead host - Real-Debrid may still hold a file there - so
+                    # it is kept apart from dead_hosts.json.
+                    addon.log('AUTOPLAY: %s has no free route (%s) - the free '
+                              'pass cannot fix that' % (host, err))
+                    if verdict == 'no_route' and _looks_like_no_free_route(verdict, err):
+                        note_no_free_route(host)
+                    out['verdict'], out['error'] = verdict, err
                     return
                 if verdict in ('rd_uncached', 'stale', 'empty', 'error',
                                'host_dead'):
@@ -3716,44 +3756,42 @@ def AutoPlay(url, img=None, plot=''):
             addon.log('AUTOPLAY: %d source(s) hidden by the skip list'
                       % (len(sources) - len(_kept)))
             sources = _kept
-        total = len(sources)
         if not sources:
             control.infoDialog(
                 '[COLOR red]Every source for this release is skipped[/COLOR]\n'
                 'Open the release listing, long-press a source and choose '
                 '"Un-skip" to see them again.', NAME, ICON, 9000)
             return
-        addon.log('AUTOPLAY: %d sources for %s' % (total, url))
+        # The failure memory is a shortcut, not a verdict: links it remembers
+        # as bad (a Real-Debrid 451, a file that was gone, a host that did not
+        # answer) go to the END of the attempt list instead of being dropped
+        # before it is numbered. Dropping them made a 114-link release open at
+        # "Source 53/114" - 46% on the corner dialog - and, when most of a
+        # page was remembered, left nothing to try at all: "no sources" for a
+        # show that always has them. Fresh links still go first, so a working
+        # run costs the same as before.
+        fresh, held_back = _split_attempt_sources(sources)
+        sources = fresh + held_back
+        total = len(sources)
+        fresh_total = len(fresh)
+        addon.log('AUTOPLAY: %d sources for %s (%d fresh, %d held back by memory)'
+                  % (total, url, fresh_total, len(held_back)))
         host_fails = {}
         dead_streak = 0
         played = False
         for idx, (link, host) in enumerate(sources):
             if monitor.abortRequested() or _autoplay_cancel_check(player):
                 break
+            if fresh_total and idx == fresh_total:
+                # every fresh link has had its turn and nothing played: the
+                # remembered ones get theirs now
+                addon.log('AUTOPLAY: no fresh source played - trying the %d '
+                          'held-back source(s)' % len(held_back))
+                dead_streak = 0
             # re-checked every pass: a skip made while this run was already
             # walking the list has to take effect here too
             if is_source_skipped(link):
                 addon.log('AUTOPLAY: skipping %s - user skipped it' % link)
-                continue
-            # Real-Debrid already answered 451 for this exact file; the answer
-            # does not change from one session to the next, so do not spend a
-            # resolve round trip on it again
-            if is_source_refused(link):
-                addon.log('AUTOPLAY: skipping %s - Real-Debrid refused this file '
-                          '(451) before' % link)
-                continue
-            # The file, not the host, was gone last time (404/removed, or the
-            # debrid cache dropped it). Retried after 24 h, so a re-upload is
-            # picked up, but not at the top of every run in between.
-            if is_source_stale(link):
-                addon.log('AUTOPLAY: skipping %s - it was gone last time'
-                          % link)
-                continue
-            # A host that did not answer at all (DNS/refused) has nothing to
-            # offer this run: every link from it would pay a resolver timeout.
-            if host_is_dead(host):
-                addon.log('AUTOPLAY: skipping %s - %s did not answer before'
-                          % (link, host))
                 continue
             if host_fails.get(host, 0) >= DEAD_HOST_LIMIT:
                 addon.log('AUTOPLAY: skipping %s - %s already failed %d times '
@@ -3766,8 +3804,9 @@ def AutoPlay(url, img=None, plot=''):
             # comes back for this attempt
             _open_progress()
             _progress(int(idx * 100.0 / total),
-                      'Source %d/%d [%s] %s\nBack/0 = stop all  |  menu button/X = skip this one'
-                      % (idx + 1, total, qlabel, label))
+                      '%sSource %d/%d [%s] %s\nBack/0 = stop all  |  menu button/X = skip this one'
+                      % ('retry - ' if idx >= fresh_total else '',
+                         idx + 1, total, qlabel, label))
             addon.log('AUTOPLAY trying (%d/%d): %s' % (idx + 1, total, link))
             direct, verdict, err = _resolve_source(link, host, should_stop=_cancel_requested)
             if verdict == 'cancelled':
@@ -3804,9 +3843,17 @@ def AutoPlay(url, img=None, plot=''):
                 if verdict in ('rd_uncached', 'debrid_only'):
                     note_refused_source(link)
                 if dead_streak >= DEAD_STREAK_LIMIT:
-                    addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
-                              % (dead_streak, total - idx - 1))
-                    break
+                    if held_back and idx + 1 <= fresh_total:
+                        # the held-back links are the rest of this release's
+                        # hope: do not abandon them before they are reached
+                        addon.log('AUTOPLAY: %d dead in a row - the %d '
+                                  'held-back source(s) still get their turn'
+                                  % (dead_streak, len(held_back)))
+                        dead_streak = 0
+                    else:
+                        addon.log('AUTOPLAY: %d dead in a row, abandoning remaining %d sources'
+                                  % (dead_streak, total - idx - 1))
+                        break
                 if monitor.abortRequested() or _autoplay_cancel_check(player):
                     break
                 continue

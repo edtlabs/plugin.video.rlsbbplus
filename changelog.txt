@@ -1,3 +1,11 @@
++ [B][COLOR lime]2.3.18[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
+- FIXED AutoPlay starting a new release at 46-48% on the corner dialog, and sometimes finding nothing to play at all. The failure memory (Real-Debrid 451, a gone file, a host that did not answer) dropped those links before the attempt list was numbered: on a 114-link Beat Bobby Flay release the first real attempt was #53, so the dialog opened at 46%, and a page that was mostly remembered had nothing left to try
+- remembered links now go to the END of the attempt list instead of out of it. Fresh links are still tried first, so a working run costs the same; the held-back links get their turn only when nothing fresh played, so a stale 451 or a host that was down for a minute can no longer leave a release with no sources
+- the "12 dead in a row" stop no longer abandons a release before the held-back links are reached, and the count resets when their turn starts
+- FIXED "no resolver claims" and "No Video Link Found" being saved as "host did not answer": the host did answer, the box only has no free resolver for it. That answer has its own verdict now and never goes into the 6-hour dead-host list, so the host's other links are not skipped - on the same Beat Bobby Flay page it had hidden 100 links after 7 hosts were marked dead in 90 seconds
+- a no-resolver answer no longer counts toward "this host failed 3 times this run" or the 12-dead-in-a-row stop
+- regression test: test_autoplay_attempt_order.py (split order, nothing dropped, memory off, wiring)
+
 + [B][COLOR lime]2.3.17[/B][/COLOR] [COLOR gold](08-12-2026)[/COLOR]
 - NEW the "Report a bug" window is GitHub-only: it no longer offers email for private or security reports, keeps the issue tracker URL and the add-on version, and asks for serial numbers, account names and IP addresses to stay out of a public issue. GitHub Issues is the support channel
 - regression test: test_report_bug.py rejects any email address (or the word email) in the dialog and requires the public-issues warning

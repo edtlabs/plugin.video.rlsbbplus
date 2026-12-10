@@ -14,10 +14,10 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.17** — the "Report a bug" window is GitHub-only now (no email; issues are
-public), on top of the fork's own News & Updates and Donate (ETH) windows with a
-scannable QR drawn offline, and AutoPlay that remembers Real-Debrid 451 links,
-dead hosts, gone files and hosts with no free route.
+**2.3.18** — AutoPlay no longer drops the links it remembers as failed. They
+are tried last instead of being removed before the list is numbered, so a
+release whose page is mostly remembered still plays and the corner dialog
+starts at Source 1, not at 46-48%.
 
 ## Why this is a complete revision
 
@@ -203,6 +203,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.15 | "Report a bug" entry on the main menu |
 | 2.3.16 | News & Updates and Donate (ETH) windows with an offline QR; AutoPlay failure memory for 451 links, dead hosts, gone files and hosts with no free route; GitHub issue and source links |
 | 2.3.17 | "Report a bug" is GitHub-only: the email offer is gone and issues are the support channel |
+| 2.3.18 | Remembered links are tried last, not dropped: no more 46-48% start or "no sources"; a missing free resolver no longer marks a host dead |
 
 ## Install
 
