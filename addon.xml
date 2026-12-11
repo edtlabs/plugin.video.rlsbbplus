@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.24" name="RLSBB+" provider-name="Cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.25" name="RLSBB+" provider-name="Cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -26,7 +26,10 @@
     <source>https://github.com/edtlabs/plugin.video.rlsbbplus</source>
     <website>https://github.com/edtlabs/plugin.video.rlsbbplus</website>
     <repo>https://github.com/edtlabs/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.24[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.25[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- the Movies and EZTV menu icons read better at list size: Movies is a solid clapperboard, EZTV a screen with gold broadcast waves
+- all artwork is in resources/art/v4/ now, one folder, at a new path so Kodi shows the changed icons at once
++ [B][COLOR lime]2.3.24[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - NEW flat menu icons in the new artwork: a black tile, the white shield, a white line symbol and one gold part for Movies, TV Shows, Search, Downloads, Tools, EZTV, Set View, Next Page and Report a bug
 - the icons and the banner are at resources/art/v3/, a new path, so Kodi shows them at once
 + [B][COLOR lime]2.3.23[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
@@ -120,10 +123,10 @@
 
 </news>
     <assets>
-        <icon>resources/art/v2/icon.png</icon>
-        <fanart>resources/art/v2/fanart.jpg</fanart>
-        <banner>resources/art/v3/banner.png</banner>
-        <clearlogo>resources/art/v3/clearlogo.png</clearlogo>
+        <icon>resources/art/v4/icon.png</icon>
+        <fanart>resources/art/v4/fanart.jpg</fanart>
+        <banner>resources/art/v4/banner.png</banner>
+        <clearlogo>resources/art/v4/clearlogo.png</clearlogo>
     </assets>
   </extension>
 </addon>

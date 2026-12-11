@@ -1,4 +1,4 @@
-![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/v3/banner.png)
+![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/v4/banner.png)
 
 # RLSBB+ for Kodi
 
@@ -14,9 +14,9 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.24** — flat menu icons in the new shield style: a black tile, the white
-shield and a white line symbol with one gold part for every menu entry.
-Together with the new icon, fanart, banner and clear logo.
+**2.3.25** — flat menu icons in the new shield style: a black tile, the white
+shield and a white line symbol with one gold part for every menu entry. 2.3.25
+sharpens the Movies and EZTV symbols and puts all artwork in one folder.
 
 ## Why this is a complete revision
 
@@ -209,6 +209,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.22 | New shield artwork: icon, fanart, banner and clear logo |
 | 2.3.23 | Clear logo saved with a transparent background |
 | 2.3.24 | Flat shield-style menu icons for every entry |
+| 2.3.25 | Sharper Movies and EZTV icons; all artwork in one folder |
 
 ## Install
 
