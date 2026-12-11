@@ -1,4 +1,4 @@
-![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/banner.png)
+![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/v2/banner.png)
 
 # RLSBB+ for Kodi
 
@@ -14,11 +14,9 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.21** — AutoPlay no longer drops the links it remembers as failed: they
-are tried last, and the corner dialog starts at Source 1. A video stopped by a
-restart, kill or update now offers "Continue watching?" at the saved position
-the next time you start it. The offer ignores lookalike titles and sequel
-numbers, and stays out of AutoPlay's own dialogs.
+**2.3.22** — new artwork: the white shield mark with the tall RLSBB letters and
+the gold plus is now the icon, fanart, banner and clear logo. It is served from
+new paths, so Kodi shows it as soon as the update installs.
 
 ## Why this is a complete revision
 
@@ -208,6 +206,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.19 | Dead-streak stop still cuts a bad fresh list short and jumps to the remembered links; malformed sources are logged |
 | 2.3.20 | Continue point survives a restart: the next play of the release asks Yes/No to continue from where it stopped |
 | 2.3.21 | The continue offer cannot match a lookalike release, and never stacks on AutoPlay's dialog |
+| 2.3.22 | New shield artwork: icon, fanart, banner and clear logo |
 
 ## Install
 

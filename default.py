@@ -156,7 +156,7 @@ ICON = ADDON.getAddonInfo('icon')
 
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
-IconPath = control.addonPath + "/resources/art/"
+IconPath = control.addonPath + "/resources/art/v2/"
 BANNER = IconPath + "banner.png"
 
 

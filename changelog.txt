@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.22[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- NEW artwork: the RLSBB+ mark is now a white shield with the tall RLSBB letters and a gold plus. It is the icon, fanart, banner and clear logo
+- the artwork lives in resources/art/v2/ so Kodi shows it at once. Kodi keeps a saved copy of an image for a day when the path stays the same
+
 + [B][COLOR lime]2.3.21[/B][/COLOR] [COLOR gold](10-12-2026)[/COLOR]
 - FIX the continue prompt matched lookalike releases: "The View S01E01" matched "The Voice S01E01" because "the" counted as a shared word, and "The Equalizer 3" matched "The Equalizer 2" because the one-character sequel numbers were dropped. Words like "the", "show", "series", "movie", "season" and "episode" and the quality/source words no longer count, and a sequel or year number that differs on both sides blocks the match (1080p vs 2160p does not)
 - FIX the continue prompt now keeps the same guards as the immediate resume prompt: it stays out of an AutoPlay run and never opens its dialog on top of another one (the nested-modal path that froze the box on 2026-10-05)
