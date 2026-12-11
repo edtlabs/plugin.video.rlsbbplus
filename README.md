@@ -1,4 +1,4 @@
-![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/v4/banner.png)
+![RLSBB+ — a complete revision of ReleaseBB for Kodi](resources/art/v5/banner.png)
 
 # RLSBB+ for Kodi
 
@@ -14,9 +14,9 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.25** — flat menu icons in the new shield style: a black tile, the white
-shield and a white line symbol with one gold part for every menu entry. 2.3.25
-sharpens the Movies and EZTV symbols and puts all artwork in one folder.
+**2.3.26** — the fanart pairs the RLSBB+ shield with the EDT Labs crest on the
+right, in place of a second RLSBB+ wordmark. All artwork is in one folder at a
+new path, so Kodi shows the new fanart at once.
 
 ## Why this is a complete revision
 
@@ -210,6 +210,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.23 | Clear logo saved with a transparent background |
 | 2.3.24 | Flat shield-style menu icons for every entry |
 | 2.3.25 | Sharper Movies and EZTV icons; all artwork in one folder |
+| 2.3.26 | Fanart pairs the RLSBB+ shield with the EDT Labs crest |
 
 ## Install
 

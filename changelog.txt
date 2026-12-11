@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.26[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- NEW fanart: the right side is the EDT Labs crest (EarlyDeFi.Team, EDT-LABS.XYZ) now, next to the RLSBB+ shield, instead of a second RLSBB+ wordmark
+- all artwork is at resources/art/v5/, a new path, so Kodi shows the new fanart at once
+
 + [B][COLOR lime]2.3.25[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - the Movies and EZTV menu icons read better at list size: Movies is a solid clapperboard, EZTV a screen with gold broadcast waves
 - all artwork is in resources/art/v4/ now, one folder, at a new path so Kodi shows the changed icons at once

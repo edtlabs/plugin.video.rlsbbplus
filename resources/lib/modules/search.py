@@ -39,7 +39,7 @@ FANART = ADDON.getAddonInfo('fanart')
 ICON = ADDON.getAddonInfo('icon')
 NAME = ADDON.getAddonInfo('name')
 version = ADDON.getAddonInfo('version')
-IconPath = control.addonPath + "/resources/art/v4/"
+IconPath = control.addonPath + "/resources/art/v5/"
 
 # The site search returns every kind of post it has: scene releases, TV
 # episodes, season packs - and newspapers, magazines and audiobooks, which
