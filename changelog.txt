@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.24[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- NEW flat menu icons in the new artwork: a black tile, the white shield, a white line symbol and one gold part for Movies, TV Shows, Search, Downloads, Tools, EZTV, Set View, Next Page and Report a bug
+- the icons and the banner are at resources/art/v3/, a new path, so Kodi shows them at once
+
 + [B][COLOR lime]2.3.23[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - FIXED the new clear logo saved in 2.3.22 was an opaque black rectangle: skins draw it over the fanart, so the black covered the picture behind it. The corrected logo has a transparent background
 - it is at resources/art/v3/clearlogo.png, a new path: a box that already saved the 2.3.22 image would keep its saved copy for up to a day
