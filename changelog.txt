@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.27[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- the EDT Labs badge on the fanart is sharper: a clean gold ring, a smooth glow and a smaller upscale (540 px from the 400 px source)
+- all artwork is at resources/art/v6/, a new path, so Kodi shows the new fanart at once
+
 + [B][COLOR lime]2.3.26[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - NEW fanart: the right side is the EDT Labs crest (EarlyDeFi.Team, EDT-LABS.XYZ) now, next to the RLSBB+ shield, instead of a second RLSBB+ wordmark
 - all artwork is at resources/art/v5/, a new path, so Kodi shows the new fanart at once
