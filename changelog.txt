@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.23[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
+- FIXED the new clear logo saved in 2.3.22 was an opaque black rectangle: skins draw it over the fanart, so the black covered the picture behind it. The corrected logo has a transparent background
+- it is at resources/art/v3/clearlogo.png, a new path: a box that already saved the 2.3.22 image would keep its saved copy for up to a day
+
 + [B][COLOR lime]2.3.22[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - NEW artwork: the RLSBB+ mark is now a white shield with the tall RLSBB letters and a gold plus. It is the icon, fanart, banner and clear logo
 - the artwork lives in resources/art/v2/ so Kodi shows it at once. Kodi keeps a saved copy of an image for a day when the path stays the same

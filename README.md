@@ -14,9 +14,9 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.22** — new artwork: the white shield mark with the tall RLSBB letters and
-the gold plus is now the icon, fanart, banner and clear logo. It is served from
-new paths, so Kodi shows it as soon as the update installs.
+**2.3.23** — new artwork: the white shield mark with the tall RLSBB letters and
+the gold plus is now the icon, fanart, banner and clear logo. 2.3.23 fixes the
+clear logo's background, which 2.3.22 saved opaque.
 
 ## Why this is a complete revision
 
@@ -207,6 +207,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.20 | Continue point survives a restart: the next play of the release asks Yes/No to continue from where it stopped |
 | 2.3.21 | The continue offer cannot match a lookalike release, and never stacks on AutoPlay's dialog |
 | 2.3.22 | New shield artwork: icon, fanart, banner and clear logo |
+| 2.3.23 | Clear logo saved with a transparent background |
 
 ## Install
 
