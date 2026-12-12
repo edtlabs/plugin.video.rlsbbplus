@@ -269,7 +269,7 @@ def addons_xml(built) -> str:
             + "\n".join(xmls) + "\n</addons>\n")
 
 
-def refresh_install_page(built) -> None:
+def refresh_install_page(built, retired=()) -> None:
     """Publish the install page and the update feed on https://edt-labs.xyz/kodi/.
 
     The feed itself lives here, not only on the Gitea `feed` branch: Gitea's
@@ -299,6 +299,9 @@ def refresh_install_page(built) -> None:
         subprocess.run(["scp", "-q", "-r", *[str(p) for p in sorted(out.iterdir())],
                         f"{FEED_HOST}:{KODI_DIR}/"], check=True)
         subprocess.run(["ssh", "-o", "BatchMode=yes", FEED_HOST, f"chmod -R a+rX {KODI_DIR}"], check=True)
+        for addon_id in retired:
+            subprocess.run(["ssh", "-o", "BatchMode=yes", FEED_HOST,
+                            f"rm -rf {KODI_DIR}/{addon_id}"], check=True)
 
 
 def main() -> int:
@@ -349,7 +352,7 @@ def main() -> int:
     if not changes and not retired:
         print("Nothing new to publish: the feed already has these exact versions.")
         if not a.dry_run:
-            refresh_install_page(built)
+            refresh_install_page(built, retired)
             print("Install page https://edt-labs.xyz/kodi/ checked/refreshed.")
         return 0
     if changes:
@@ -393,7 +396,7 @@ def main() -> int:
         finally:
             git(RLSBB, "worktree", "remove", "--force", str(wt), check=False)
 
-    refresh_install_page(built)
+    refresh_install_page(built, retired)
     print("Published. Boxes with the RLSBB+ Repository add-on get it on their next update check.")
     return 0
 
