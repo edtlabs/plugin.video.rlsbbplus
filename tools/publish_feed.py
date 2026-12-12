@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""One-command release: put RLSBB+ / rbbtrigger upgrades in front of every box.
+"""One-command release: put an RLSBB+ upgrade in front of every box.
 
     python3 tools/publish_feed.py            # publish
     python3 tools/publish_feed.py --dry-run  # show what would happen, change nothing
 
 What it does, in order:
-  1. Checks both add-on repos: on main, nothing uncommitted, and the remote
+  1. Checks the add-on repo: on main, nothing uncommitted, and the remote
      refs step 3 pushes (main and the version tag) still matching - a rewritten
-     history would otherwise fail there after the zips were built - plus, for
-     RLSBB+, addon.xml / README / changelog on the same version
+     history would otherwise fail there after the zips were built - plus
+     addon.xml / README / changelog on the same version
      (check_version_sync.py).
   2. Compares each add-on with what the live feed already serves. If the files
      changed but the version did NOT, it stops: bump the version first (that is
      the only way Kodi notices an upgrade). Unchanged add-ons are skipped.
   3. Checks the publishing host is reachable, then tags new versions
      (v<version>) and pushes main + tags to the VPS Gitea and to GitHub
-     (`origin`, when that remote exists).
+     (`origin`, when that remote exists). Each GitHub tag that has no release
+     yet gets one, with the changelog notes and the add-on zip attached, so the
+     releases page cannot fall behind the tags. A missing or signed-out `gh`
+     only warns: the feed is what boxes read, a release is for people.
   4. Rebuilds the feed (addons.xml, addons.xml.md5, one zip per add-on) and
      pushes it to the `feed` branch Kodi reads.
   5. Refreshes the install page https://edt-labs.xyz/kodi/ (the repository
@@ -34,6 +37,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,10 +46,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RLSBB = HERE.parent
-KODI_DEBUG = RLSBB.parent
 ADDONS = {  # add-on id -> git repo
     "plugin.video.rlsbbplus": RLSBB,
-    "script.rbbtrigger": KODI_DEBUG / "script.rbbtrigger",
 }
 REPO_SRC = HERE / "repository.rlsbbplus"
 REMOTE = "gitea"
@@ -159,6 +161,84 @@ def verify_pushed(addons: dict[str, Path], tags: dict[str, str]) -> None:
                              "- feed not published")
 
 
+CHANGELOG_HEAD = re.compile(
+    r"^\+\s*\[B\]\[COLOR lime\]([0-9]+\.[0-9]+\.[0-9]+)\[/B\]\[/COLOR\]"
+    r"\s*\[COLOR gold\]\(([0-9]{2}-[0-9]{2}-[0-9]{4})\)\[/COLOR\]\s*$"
+)
+
+
+def changelog_notes(repo: Path, version: str, tag: str) -> str:
+    """Release notes for one version: its changelog.txt section, BBCode stripped.
+
+    changelog.txt is the one place the shipped change list is written down, so
+    the release page repeats it instead of asking for a second copy. A repo
+    without a section (or without a changelog) still gets the compare link.
+    """
+    text = git(repo, "show", "main:changelog.txt", check=False)
+    bullets, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        head = CHANGELOG_HEAD.match(line)
+        if head:
+            cur = head.group(1)
+            continue
+        if not line:
+            cur = None
+        elif cur == version and line.startswith("-"):
+            bullets.append("- " + re.sub(r"\[/?[A-Za-z][^\]]*\]", "", line)[1:].strip())
+    prev = git(repo, "describe", "--tags", "--abbrev=0", f"{tag}^", check=False).strip()
+    if bullets:
+        head = "\n".join(bullets) + "\n\n"
+    else:
+        head = f"RLSBB+ {version}.\n\n"
+    if not prev:
+        return head
+    return (head + f"**Full Changelog**: https://github.com/{github_slug(repo)}/compare/"
+            f"{prev}...{tag}\n")
+
+
+def github_slug(repo: Path) -> str:
+    """owner/name from the GitHub remote, for the compare link in the notes."""
+    url = git(repo, "remote", "get-url", ORIGIN, check=False).strip()
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    return m.group(1) if m else "edtlabs/plugin.video.rlsbbplus"
+
+
+def github_release(addon_id: str, repo: Path, tag: str, version: str, data: bytes) -> None:
+    """Create the GitHub release for a published tag, with notes and the zip.
+
+    Never fatal: the feed is what boxes update from. A release only makes the
+    newest version visible to people on the repository page, and before this
+    existed only 2.3.16 had one, so the page sat on that version through eleven
+    later tags.
+    """
+    if not has_remote(repo, ORIGIN):
+        return
+    if not shutil.which("gh"):
+        print(f"{addon_id}: gh not installed - no GitHub release for {tag} "
+              "(the feed is published anyway)")
+        return
+    if subprocess.run(["gh", "release", "view", tag], cwd=repo,
+                      capture_output=True).returncode == 0:
+        print(f"{addon_id}: GitHub release {tag} already exists")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        notes = Path(tmp) / "notes.md"
+        notes.write_text(changelog_notes(repo, version, tag), encoding="utf-8")
+        asset = Path(tmp) / f"{addon_id}-{version}.zip"
+        asset.write_bytes(data)
+        r = subprocess.run(["gh", "release", "create", tag, "--title", version,
+                            "--notes-file", str(notes), str(asset)],
+                           cwd=repo, capture_output=True, text=True)
+    if r.returncode:
+        print(f"{addon_id}: GitHub release {tag} NOT created - "
+              f"{(r.stderr or r.stdout).strip().splitlines()[-1:]}\n"
+              "  the feed is published; make it with: gh release create "
+              f"{tag} --title {version} --notes-file <notes>", file=sys.stderr)
+    else:
+        print(f"{addon_id}: GitHub release {tag} created")
+
+
 def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
     xml = git(repo, "show", "main:addon.xml")
     ver = VERSION_RE.search(xml).group(1)
@@ -263,15 +343,19 @@ def main() -> int:
         if zip_files(live_zip) != zip_files(data):
             sys.exit(f"{addon_id}: files changed since {ver} was published, but the version is still {ver}.\n"
                      f"Bump the version (addon.xml, plus README + changelog for RLSBB+), commit, run again.")
+    retired = sorted(set(live) - set(built))
     if not a.dry_run:
         preflight_feed_host()
-    if not changes:
+    if not changes and not retired:
         print("Nothing new to publish: the feed already has these exact versions.")
         if not a.dry_run:
             refresh_install_page(built)
             print("Install page https://edt-labs.xyz/kodi/ checked/refreshed.")
         return 0
-    print("Will publish:\n  " + "\n  ".join(changes))
+    if changes:
+        print("Will publish:\n  " + "\n  ".join(changes))
+    if retired:
+        print("Will retire from the feed:\n  " + "\n  ".join(retired))
     if a.dry_run:
         print("(dry run - nothing changed)")
         return 0
@@ -284,6 +368,9 @@ def main() -> int:
         for remote in remotes_for(repo):
             git(repo, "push", "-q", remote, "main", tag)
     verify_pushed(ADDONS, tags)
+    for addon_id, repo in ADDONS.items():
+        xml, ver, data = built[addon_id]
+        github_release(addon_id, repo, tags[addon_id], ver, data)
 
     # 4. feed commit on top of the existing feed branch
     with tempfile.TemporaryDirectory() as tmp:
@@ -300,7 +387,8 @@ def main() -> int:
             (wt / "addons.xml").write_text(addons)
             (wt / "addons.xml.md5").write_text(hashlib.md5(addons.encode()).hexdigest())
             git(wt, "add", "-A")
-            git(wt, "commit", "-q", "-m", "Publish: " + "; ".join(changes))
+            summary = changes + ["retire " + addon_id for addon_id in retired]
+            git(wt, "commit", "-q", "-m", "Publish: " + "; ".join(summary))
             git(wt, "push", "-q", REMOTE, "HEAD:refs/heads/feed")
         finally:
             git(RLSBB, "worktree", "remove", "--force", str(wt), check=False)

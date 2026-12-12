@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command deploy: package RLSBB+ + rbbtrigger, push both to the box.
+"""One-command deploy: package RLSBB+ and push it to the box.
 
 Kodi's `Install from zip file` requires the zip to contain a single top-level
 directory named exactly like the addon id, holding addon.xml — this script
@@ -10,7 +10,7 @@ this script therefore only *prints* the verified adb commands for the user to
 run, then exits. Packaging itself always works offline.
 
 Usage:
-  python3 tools/deploy_box.py            # package both zips
+  python3 tools/deploy_box.py            # package the zip
   python3 tools/deploy_box.py --show-adb # also print the box push commands
 """
 
@@ -96,21 +96,15 @@ def main() -> int:
     here = Path(__file__).resolve().parent
     debug_dir = here.parent.parent
     plugin_dir = debug_dir / "plugin.video.rlsbbplus"
-    trigger_dir = debug_dir / "script.rbbtrigger"
     zip_dir = debug_dir
-    print("Packaging both addons for the box:")
+    print("Packaging RLSBB+ for the box:")
     plugin_zip = build_zip(plugin_dir, zip_dir / "x")
-    trigger_zip = build_zip(trigger_dir, zip_dir / "x")
     if opts.show_adb:
         print("\nCommands for you to run (box is real; agent never pushes):")
-        for line in stream_command_lines([plugin_zip, trigger_zip]):
+        for line in stream_command_lines([plugin_zip]):
             print(f"  {line}")
-        print("  # then in Kodi: Add-ons > Install from zip file,")
-        print(f"  # pick {plugin_zip.name} first,")
-        print(
-            f"  # then {trigger_zip.name} "
-            "(not listed in the main addon list after install)"
-        )
+        print("  # then in Kodi: Add-ons > Install from zip file, pick")
+        print(f"  # {plugin_zip.name}")
     return 0
 
 

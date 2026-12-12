@@ -48,7 +48,7 @@ import xbmcvfs
 
 REPO_ID = 'repository.rlsbbplus'
 FEED_URL = 'https://edt-labs.xyz/kodi/'
-OWN_ADDONS = ('plugin.video.rlsbbplus', 'script.rbbtrigger')
+OWN_ADDONS = ('plugin.video.rlsbbplus',)
 
 PIN_ZIP_INSTALL = 3          # AddonUpdateRule::PIN_ZIP_INSTALL (AddonInfo.h)
 AUTO_UPDATES_ON = 0          # general.addonupdates: 0 = install automatically

@@ -14,10 +14,9 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.27** — the fanart pairs the RLSBB+ shield with the EDT Labs crest on the
-right, in place of a second RLSBB+ wordmark. The badge has a clean gold ring and
-a smooth glow. All artwork is in one folder at a new path, so Kodi shows the new
-fanart at once.
+**2.3.28** — the retired helper add-on is gone from the update bookkeeping.
+Playback and updates are unchanged; RLSBB+ still keeps itself current from its
+own repository.
 
 ## Why this is a complete revision
 

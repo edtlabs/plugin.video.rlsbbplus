@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="repository.rlsbbplus" name="RLSBB+ Repository" version="1.0.6" provider-name="Cybertr0n">
+<addon id="repository.rlsbbplus" name="RLSBB+ Repository" version="1.0.7" provider-name="Cybertr0n">
     <requires>
         <import addon="xbmc.addon" version="18.0.0"/>
     </requires>
@@ -12,7 +12,7 @@
     </extension>
     <extension point="xbmc.addon.metadata">
         <summary>RLSBB+ update feed</summary>
-        <description>Keeps RLSBB+ and script.rbbtrigger up to date. Updates are served over plain HTTPS.</description>
+        <description>Keeps RLSBB+ up to date. Updates are served over plain HTTPS.</description>
         <platform>all</platform>
         <license>GPL-3.0-only</license>
         <assets>

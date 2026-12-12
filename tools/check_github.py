@@ -2,7 +2,7 @@
 """Check that the GitHub remote can receive this repo's history.
 
     python3 tools/check_github.py                  # this repo
-    python3 tools/check_github.py ../script.rbbtrigger
+    python3 tools/check_github.py ../other-addon   # another repo
 
 Read-only: never pushes, fetches or changes a remote, and it does not wait for
 credentials (a missing one fails the check; an SSH host-key prompt is bounded
