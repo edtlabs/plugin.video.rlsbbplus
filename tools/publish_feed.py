@@ -15,10 +15,12 @@ What it does, in order:
      the only way Kodi notices an upgrade). Unchanged add-ons are skipped.
   3. Checks the publishing host is reachable, then tags new versions
      (v<version>) and pushes main + tags to the VPS Gitea and to GitHub
-     (`origin`, when that remote exists). Each GitHub tag that has no release
-     yet gets one, with the changelog notes and the add-on zip attached, so the
-     releases page cannot fall behind the tags. A missing or signed-out `gh`
-     only warns: the feed is what boxes read, a release is for people.
+     (`origin`, when that remote exists). Each tag that has no release yet
+     gets one on GitHub and on the VPS Gitea, with the changelog notes and the
+     add-on zip attached, so neither releases page can fall behind the tags or
+     differ from the other. A missing or signed-out `gh`, or no Gitea
+     credential, only warns: the feed is what boxes read, a release is for
+     people.
   4. Rebuilds the feed (addons.xml, addons.xml.md5, one zip per add-on) and
      pushes it to the `feed` branch Kodi reads.
   5. Refreshes the install page https://edt-labs.xyz/kodi/ (the repository
@@ -33,14 +35,18 @@ Change it only together with its version number.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -167,12 +173,13 @@ CHANGELOG_HEAD = re.compile(
 )
 
 
-def changelog_notes(repo: Path, version: str, tag: str) -> str:
+def changelog_notes(repo: Path, version: str, tag: str, compare_base: str | None = None) -> str:
     """Release notes for one version: its changelog.txt section, BBCode stripped.
 
     changelog.txt is the one place the shipped change list is written down, so
     the release page repeats it instead of asking for a second copy. A repo
     without a section (or without a changelog) still gets the compare link.
+    compare_base is the host that holds the release, so the link works there.
     """
     text = git(repo, "show", "main:changelog.txt", check=False)
     bullets, cur = [], None
@@ -193,8 +200,8 @@ def changelog_notes(repo: Path, version: str, tag: str) -> str:
         head = f"RLSBB+ {version}.\n\n"
     if not prev:
         return head
-    return (head + f"**Full Changelog**: https://github.com/{github_slug(repo)}/compare/"
-            f"{prev}...{tag}\n")
+    base = compare_base or f"https://github.com/{github_slug(repo)}"
+    return head + f"**Full Changelog**: {base}/compare/{prev}...{tag}\n"
 
 
 def github_slug(repo: Path) -> str:
@@ -237,6 +244,78 @@ def github_release(addon_id: str, repo: Path, tag: str, version: str, data: byte
               f"{tag} --title {version} --notes-file <notes>", file=sys.stderr)
     else:
         print(f"{addon_id}: GitHub release {tag} created")
+
+
+def gitea_api(url: str, auth: str, method: str = "GET", data: bytes | None = None,
+              ctype: str = "application/json") -> tuple[int, bytes]:
+    """One Gitea API call. Returns (status, body); a 4xx/5xx is data, not an exit."""
+    # Cloudflare in front of the host answers 403 "error code: 1010" to the
+    # default Python-urllib agent, so a name is always sent.
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Authorization": "Basic " + auth,
+                                          "Content-Type": ctype,
+                                          "Accept": "application/json",
+                                          "User-Agent": "publish_feed/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except OSError as e:
+        return 0, str(e).encode()
+
+
+def gitea_release(addon_id: str, repo: Path, tag: str, version: str, data: bytes) -> None:
+    """Create the VPS Gitea release for a published tag, so both hosts match.
+
+    Never fatal, for the same reason as the GitHub step: the feed is what boxes
+    update from. The account password in ~/.gitea-credentials is accepted as
+    basic auth; GITEA_TOKEN and GITEA_USER override it. On 2026-12-13 the Gitea
+    release list was still empty while GitHub had every tag, so a reader of the
+    Gitea page saw nothing after 2.3.16.
+    """
+    if not has_remote(repo, REMOTE):
+        return
+    url = git(repo, "remote", "get-url", REMOTE, check=False).strip()
+    m = re.search(r"(https?://[^/]+)/([^/]+/[^/]+?)(?:\.git)?$", url)
+    if not m:
+        print(f"{addon_id}: cannot read the {REMOTE} remote URL - no Gitea release for {tag}")
+        return
+    base, slug = m.group(1), m.group(2)
+    token = os.environ.get("GITEA_TOKEN", "")
+    if not token:
+        cred = Path.home() / ".gitea-credentials"
+        token = cred.read_text(encoding="utf-8").strip() if cred.is_file() else ""
+    if not token:
+        print(f"{addon_id}: no Gitea credential - no Gitea release for {tag} "
+              "(set GITEA_TOKEN, or write ~/.gitea-credentials)")
+        return
+    auth = base64.b64encode(
+        f"{os.environ.get('GITEA_USER', slug.split('/')[0])}:{token}".encode()).decode()
+    api = f"{base}/api/v1/repos/{slug}"
+    code, body = gitea_api(api + "/releases?limit=50", auth)
+    if code != 200:
+        print(f"{addon_id}: cannot list Gitea releases (HTTP {code or 'no route'}) - "
+              f"no Gitea release for {tag}", file=sys.stderr)
+        return
+    if tag in {r.get("tag_name") for r in json.loads(body or b"[]")}:
+        print(f"{addon_id}: Gitea release {tag} already exists")
+        return
+    notes = changelog_notes(repo, version, tag, compare_base=f"{base}/{slug}")
+    payload = json.dumps({"tag_name": tag, "target_commitish": "main", "name": version,
+                          "body": notes, "draft": False, "prerelease": False}).encode()
+    code, body = gitea_api(api + "/releases", auth, "POST", payload)
+    if code != 201:
+        print(f"{addon_id}: Gitea release {tag} NOT created - HTTP {code} "
+              f"{body[:120].decode('utf-8', 'replace')}\n"
+              f"  the feed is published; make it at {base}/{slug}/releases/new",
+              file=sys.stderr)
+        return
+    rel_id = json.loads(body)["id"]
+    code, body = gitea_api(f"{api}/releases/{rel_id}/assets?name={addon_id}-{version}.zip",
+                           auth, "POST", data, "application/zip")
+    print(f"{addon_id}: Gitea release {tag} created"
+          + ("" if code == 201 else f" (zip upload failed: HTTP {code})"))
 
 
 def build_addon_zip(addon_id: str, repo: Path) -> tuple[str, str, bytes]:
@@ -374,6 +453,7 @@ def main() -> int:
     for addon_id, repo in ADDONS.items():
         xml, ver, data = built[addon_id]
         github_release(addon_id, repo, tags[addon_id], ver, data)
+        gitea_release(addon_id, repo, tags[addon_id], ver, data)
 
     # 4. feed commit on top of the existing feed branch
     with tempfile.TemporaryDirectory() as tmp:
