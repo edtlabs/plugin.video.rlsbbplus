@@ -868,13 +868,19 @@ PLAYABLE_EXTS = ('.mkv', '.mp4', '.m4v', '.avi', '.mov', '.ts', '.webm',
 # 2.2.23, and clipping is now logged instead of silent.
 SOURCE_LIMIT = 1000
 
-# Hosts that appear in a release post but never host the video: the NFO/image
-# host the site uploads its release notes and screenshots to, the torrent
-# search engine, and reference/metadata sites the summary links to. They pass
-# the "does resolveurl know this host" test either because a debrid resolver
-# claims them or because they host a direct file, so they need naming here.
+# Hosts that appear in a release post but never host the video: the NFO and
+# screenshot hosts the site uploads its notes and images to, the torrent search
+# engine, and reference/metadata sites the summary links to. They pass the
+# "does resolveurl know this host" test either because a debrid resolver claims
+# them or because they host a direct file, so they need naming here.
+#
+# protected.to itself is NOT junk any more: its apex /f-... links are GATE
+# links that hide the real hoster behind a challenge. They are kept (see
+# GATE_HOSTS) and unwrapped at resolve time. Only the NFO and image subdomains
+# stay here - those are metadata, never the video.
 JUNK_HOSTS = (
-    'protected.to',           # nfo.protected.to / img.protected.to
+    'nfo.protected.to',       # NFO / subtitle gate pages
+    'img.protected.to',       # screenshots
     'limetorrents.info', 'limetorrents.lol',
     'imdb.com', 'thetvdb.com', 'tmdb.org', 'tvmaze.com', 'trakt.tv',
     'rlsdl.com', 'rarbg.to', '1337x.', 'torrent',
@@ -882,6 +888,52 @@ JUNK_HOSTS = (
     # Not a source, and it has no file behind it.
     'foodnetwork.com',
 )
+
+
+# Hosts whose links are a wrapper, not a file: the page behind the link has to
+# be opened (and its challenge solved) before the real hoster URL appears.
+# They are resolved through unwrap_gate() before resolveurl sees the link.
+GATE_HOSTS = (
+    'protected.to',           # protected.to/f-<id> -> hoster page
+)
+
+
+def _is_gate(url):
+    """True when this URL is a GATE link, not something resolveurl can play.
+
+    The NFO/image subdomains are metadata and stay in JUNK_HOSTS; only the
+    apex /f-... links are the gate.
+    """
+    try:
+        h = (urlparse(url).netloc or '').lower().split(':')[0]
+        if h.startswith('www.'):
+            h = h[4:]
+        if h.startswith(('nfo.', 'img.')):
+            return False
+        return any(h == d or h.endswith('.' + d) for d in GATE_HOSTS)
+    except BaseException:
+        return False
+
+
+def _junk_host(url, host=''):
+    """Is this link on a metadata host? Checks the FULL host, not GetDomain().
+
+    GetDomain() returns the registered domain, so `nfo.protected.to` and
+    `img.protected.to` both arrive as `protected.to` - which is now a GATE
+    host, not junk. The exact subdomain is what separates an NFO/screenshot
+    link from a gate link, so it has to be matched here.
+    """
+    try:
+        full = (urlparse(url).netloc or '').lower().split(':')[0]
+        for h in ((host or '').lower(), full):
+            if h.startswith('www.'):
+                h = h[4:]
+            if h and any(h == d or h.endswith('.' + d) or d in h
+                         for d in JUNK_HOSTS):
+                return True
+    except BaseException:
+        pass
+    return False
 
 
 # host -> can resolveurl resolve it?  None means "not asked yet".
@@ -956,11 +1008,15 @@ def _reachable(host):
 def _is_playable(url, host):
     """Would resolveurl have accepted this link? Ask resolveurl when we can."""
     try:
+        # a gate link is playable once it is unwrapped, even though resolveurl
+        # knows nothing about the gate host itself
+        if _is_gate(url):
+            return True
         h = (host or '').lower()
         if h.startswith('www.'):
             h = h[4:]
         # NFO/image/torrent/reference hosts are never the video
-        if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+        if _junk_host(url, h):
             return False
         # universal-resolver behaviour: a direct video file on any host plays
         # even with no dedicated plugin, and that is how most of the site's
@@ -1578,6 +1634,15 @@ def download(title, img, url):
     if url is None:
         return
 
+    if _is_gate(url):
+        solved, gate_err = unwrap_gate(url)
+        if not solved:
+            control.idle()
+            xbmcgui.Dialog().ok(NAME, 'Download failed', 'The link is behind a challenge',
+                                gate_err or 'Try it again')
+            return
+        url = solved
+
     try:
         import resolveurl
         url = resolveurl.resolve(url)
@@ -1778,6 +1843,13 @@ def PlayVideo(url, title, img, plot, metadata=None):
     Enhanced PlayVideo with full metadata support for subtitle addons
     """
     try:
+        if _is_gate(url):
+            solved, gate_err = unwrap_gate(url)
+            if not solved:
+                xbmcgui.Dialog().ok(NAME, 'Playback failed', 'The link is behind a challenge',
+                                    gate_err or 'Try it again')
+                return
+            url = solved
         import resolveurl
         hmf = resolveurl.HostedMediaFile(url)
         resolved = hmf.resolve()
@@ -1904,11 +1976,12 @@ def _candidate_source_link(link):
             return False
         if any(low.split('?')[0].endswith(x) for x in ['.rar', '.zip', '.iso']):
             return False
-        # metadata / NFO / reference hosts (imdb, tvdb, protected.to...)
+        # metadata / NFO / reference hosts (imdb, tvdb, nfo.protected.to...)
+        # A gate link (apex protected.to/f-...) is NOT junk and must survive.
         h = (GetDomain(low) or '').lower()
         if h.startswith('www.'):
             h = h[4:]
-        if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+        if _junk_host(low, h):
             return False
         return True
     except BaseException:
@@ -2059,10 +2132,14 @@ def collect_sources(html):
             # must show what the site posted. Whether a host is reachable is
             # an AutoPlay ORDERING question (see _reachable), not a
             # visibility one.
+            # Gate links (protected.to/f-...) are deliberately NOT junk: the
+            # (netloc, path) key above keeps each distinct upload, and the gate
+            # wrapper has to survive to resolve time so unwrap_gate() can open
+            # it. Only the NFO/image subdomains are dropped here.
             h = (host or '').lower()
             if h.startswith('www.'):
                 h = h[4:]
-            if any(h == d or h.endswith('.' + d) or d in h for d in JUNK_HOSTS):
+            if _junk_host(link, h):
                 stats['junk'] += 1
                 continue
             stats['no_resolver'] = stats.get('no_resolver', 0) + \
@@ -3192,7 +3269,7 @@ def note_source_result(url, host, ok, verdict=None):
     try:
         if control.setting('autoplay.memory') == 'false':
             return
-        if verdict in ('rd_uncached', 'stale', 'no_route'):
+        if verdict in ('rd_uncached', 'stale', 'no_route', 'gate'):
             return
         memory = load_source_memory()
         key = _release_key(url)
@@ -3346,13 +3423,274 @@ def _is_asset_url(url):
         return False
 
 
+# A GATE link (protected.to/f-...) is a wrapper: the page behind it carries a
+# challenge and only then shows the real hoster URL. The gate is opened once
+# per path and the answer is cached, so the several mirrors of one upload - or
+# every link of a season pack - do not pay the challenge again. The session is
+# kept as well: the clearance cookie it earns is what makes the next gate on
+# the same site cheap. TTL is short because the hoster URL behind a gate can
+# carry a time-limited token.
+GATE_TIMEOUT = 15
+GATE_CACHE_TTL = 6 * 3600
+GATE_CACHE_MAX = 200
+GATE_TARGET_HOSTS = (
+    'rapidgator.net', 'nitroflare.com', 'uploady.io', 'frdl.io',
+    '1fichier.com', 'turbobit.net', 'filespayout.com', 'fileq.net',
+    'mdiaload.com', 'clicknupload', 'usersdrive.com',
+)
+_GATE_CACHE = {}
+_GATE_SESSION = None
+_GATE_SESSION_LOCK = threading.Lock()
+_GATE_BLOCK_RE = re.compile(
+    r'just a moment|cf-browser-verification|challenge-platform|cf-chl-', re.I)
+_GATE_ASSET_RE = re.compile(
+    r'\.(?:css|js|jpe?g|png|gif|webp|bmp|svg|ico|woff2?|ttf|eot)(?:\?|$)', re.I)
+_GATE_FORM_CAPTCHA_RE = re.compile(
+    r'captcha|g-recaptcha|h-captcha|turnstile', re.I)
+
+
+def _gate_cache_key(url):
+    """Cache key for one gate: its path, so http/https and mirrors share it."""
+    try:
+        return (urlparse(url).path or '').rstrip('/').lower()
+    except BaseException:
+        return ''
+
+
+def _gate_cache_get(url):
+    key = _gate_cache_key(url)
+    if not key:
+        return None
+    hit = _GATE_CACHE.get(key)
+    if hit and hit[1] > time.time():
+        return hit[0]
+    _GATE_CACHE.pop(key, None)
+    return None
+
+
+def _gate_cache_put(url, solved):
+    key = _gate_cache_key(url)
+    if not key or not solved:
+        return
+    if len(_GATE_CACHE) >= GATE_CACHE_MAX:
+        oldest = min(_GATE_CACHE, key=lambda k: _GATE_CACHE[k][1])
+        _GATE_CACHE.pop(oldest, None)
+    _GATE_CACHE[key] = (solved, time.time() + GATE_CACHE_TTL)
+
+
+def _gate_session():
+    """One session for every gate fetch, so a solved challenge is reused.
+
+    cloudscraper2 and the bundled cfscrape17 both know how to answer a
+    Cloudflare challenge; plain requests is the last resort. Import failures
+    are not fatal - the gate then simply fails to open and is retried later.
+    """
+    global _GATE_SESSION
+    with _GATE_SESSION_LOCK:
+        if _GATE_SESSION is None:
+            session = None
+            try:
+                from cloudscraper2 import CloudScraper
+                session = CloudScraper.create_scraper()
+            except BaseException:
+                pass
+            if session is None:
+                try:
+                    from resources.lib.modules.cfscrape17 import CloudflareScraper
+                    session = CloudflareScraper()
+                except BaseException:
+                    pass
+            if session is None:
+                session = requests.Session()
+            try:
+                session.headers.update({'User-Agent': client.randomagent(),
+                                        'Accept-Language': 'en-US,en;q=0.9'})
+            except BaseException:
+                pass
+            _GATE_SESSION = session
+    return _GATE_SESSION
+
+
+def _gate_fetch(url, data=None, timeout=GATE_TIMEOUT):
+    """GET (or POST `data`) with redirects followed. Returns (final_url, body)."""
+    session = _gate_session()
+    if data is None:
+        r = session.get(url, timeout=timeout, allow_redirects=True)
+    else:
+        r = session.post(url, data=data, timeout=timeout, allow_redirects=True)
+    return (r.url or url), (r.text or '')
+
+
+def _gate_ok_target(u):
+    """Could this be the real link behind a gate? Not the gate, the guard or an asset."""
+    try:
+        if not str(u or '').lower().startswith(('http://', 'https://')):
+            return False
+        p = urlparse(u)
+        host = (p.netloc or '').lower().split(':')[0]
+        if host.startswith('www.'):
+            host = host[4:]
+        # the guard host is Cloudflare's interstitial for this site, not the
+        # file; the challenge endpoint and the site's own pages are not it
+        # either. A login page or a challenge URL cached as a solution would
+        # poison the gate cache for six hours.
+        if (host.startswith('guard.') or host == 'challenges.cloudflare.com'
+                or 'rlsbb.' in host or _is_gate(u)):
+            return False
+        return not _GATE_ASSET_RE.search(p.path or '')
+    except BaseException:
+        return False
+
+
+def _gate_url_text(raw):
+    """A URL from HTML/JS text: entities and escaped slashes undone."""
+    return (str(raw or '').strip().replace('&amp;', '&').replace('\\/', '/')
+            .replace('&#038;', '&').replace('&#39;', "'").replace('&quot;', '"'))
+
+
+def _gate_pick(urls, base):
+    """Best real link out of a gate page: a hoster/file URL, never an asset."""
+    best, best_score = '', -1
+    for raw in urls:
+        try:
+            u = urljoin(base, _gate_url_text(raw))
+            if not _gate_ok_target(u):
+                continue
+            p = urlparse(u)
+            host = (p.netloc or '').lower().split(':')[0]
+            if host.startswith('www.'):
+                host = host[4:]
+            score = 0
+            if any(host == h or host.endswith('.' + h) for h in GATE_TARGET_HOSTS):
+                score += 4
+            if (p.path or '').lower().endswith(PLAYABLE_EXTS):
+                score += 3
+            if re.search(r'\.(?:rar|zip|7z)(?:\?|$)', p.path or '', re.I):
+                score += 2
+            if score > best_score:
+                best, best_score = u, score
+        except BaseException:
+            continue
+    return best
+
+
+def _extract_gate_target(body, base):
+    """The real link on a gate page, or '' when the page is only a challenge."""
+    if not body:
+        return ''
+    m = re.search(r'<meta[^>]+http-equiv=["\']?refresh["\']?[^>]*content=['
+                  r'"\'][^"\']*?url=([^"\'>\s]+)', body, re.I)
+    if m:
+        u = urljoin(base, _gate_url_text(m.group(1)))
+        if _gate_ok_target(u):
+            return u
+    m = (re.search(r'(?:window\.)?location(?:\.href)?\s*=\s*["\']([^"\']+)', body, re.I)
+         or re.search(r'location\.(?:replace|assign)\(\s*["\']([^"\']+)', body, re.I))
+    if m:
+        u = urljoin(base, _gate_url_text(m.group(1)))
+        if _gate_ok_target(u):
+            return u
+    return _gate_pick(re.findall(r'href=["\']([^"\']+)["\']', body, re.I)
+                      + re.findall(r'"(https?://[^"]+)"', body), base)
+
+
+def _gate_form(body, base):
+    """A plain POST form to continue through the gate, or None.
+
+    A form that asks for a captcha is never submitted: the add-on does not
+    solve those. That gate simply fails and is retried later in the run.
+    """
+    for m in re.finditer(r'<form\b([^>]*)>(.*?)</form>', body or '', re.S | re.I):
+        attrs, inner = m.group(1), m.group(2)
+        if not re.search(r'method=["\']?\s*post', attrs, re.I):
+            continue
+        if _GATE_FORM_CAPTCHA_RE.search(attrs + ' ' + inner):
+            continue
+        action = re.search(r'action=["\']([^"\']*)', attrs)
+        target = urljoin(base, action.group(1)) if action else base
+        data = {}
+        for tag in re.findall(r'<input\b[^>]*>', inner, re.I):
+            name = re.search(r'name=["\']([^"\']+)', tag)
+            value = re.search(r'value=["\']([^"\']*)', tag)
+            if name:
+                data[name.group(1)] = value.group(1) if value else ''
+        if data:
+            return target, data
+    return None
+
+
+def unwrap_gate(url, fetch=None, timeout=GATE_TIMEOUT):
+    """Open a GATE link and return (real_url, error). Never raises.
+
+    A solved gate is cached by path, so the next mirror of the same upload (or
+    the next link of a season pack) costs one dictionary lookup instead of a
+    second challenge. A failed gate is NOT cached: it gets another turn at the
+    end of the attempt list. The caller must treat the failure as a gate
+    problem, not as a dead host.
+    """
+    cached = _gate_cache_get(url)
+    if cached:
+        addon.log('GATE: %s served from cache' % url)
+        return cached, ''
+    fetch = fetch or _gate_fetch
+
+    def _call(target, data=None):
+        return fetch(target, data=data, timeout=timeout)
+
+    try:
+        final, body = _call(url)
+    except BaseException as e:
+        return None, 'gate fetch failed: %s' % e
+    try:
+        # Cloudflare sends the browser to guard.<site> for its challenge. That
+        # URL is not the file: caching it would poison the gate cache, so a
+        # challenge is a gate failure and gets the later retry instead.
+        final_host = (urlparse(final or '').netloc or '').lower().split(':')[0]
+        if final_host.startswith('guard.'):
+            return None, 'gate blocked by a bot challenge'
+        if final and _gate_ok_target(final):
+            _gate_cache_put(url, final)
+            return final, ''
+        target = _extract_gate_target(body, final or url)
+        if target:
+            _gate_cache_put(url, target)
+            return target, ''
+        form = _gate_form(body, final or url)
+        if form:
+            final2, body2 = _call(form[0], form[1])
+            host2 = (urlparse(final2 or '').netloc or '').lower().split(':')[0]
+            if host2.startswith('guard.'):
+                return None, 'gate blocked by a bot challenge'
+            if final2 and _gate_ok_target(final2):
+                _gate_cache_put(url, final2)
+                return final2, ''
+            target = _extract_gate_target(body2, final2 or form[0])
+            if target:
+                _gate_cache_put(url, target)
+                return target, ''
+            body = body2
+        if _GATE_BLOCK_RE.search(body or ''):
+            return None, 'gate blocked by a bot challenge'
+        return None, 'no target link on the gate page'
+    except BaseException as e:
+        return None, 'gate parse failed: %s' % e
+
+
 def _hmf_resolve(link, include_universal):
     """Resolve one link through resolveurl, optionally ignoring debrid.
 
     Returns (direct_url, verdict, error_text). Resolver errors are caught and
     classified here rather than raised: the debrid "451 not cached" case is an
     expected, routine answer, not an exceptional one.
+
+    A GATE link is opened first: resolveurl would only fail on the wrapper.
     """
+    if _is_gate(link):
+        solved, gate_err = unwrap_gate(link)
+        if not solved:
+            return None, 'gate', gate_err
+        addon.log('GATE: %s -> %s' % (link, solved))
+        link = solved
     import resolveurl
     try:
         hmf = resolveurl.HostedMediaFile(url=link, include_universal=include_universal)
@@ -3468,6 +3806,10 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT, should_stop=None):
             return None, 'cancelled', 'cancelled by user'
     if t.is_alive():
         addon.log('AUTOPLAY resolve hung >%ss, abandoning: %s' % (timeout, link))
+        if _is_gate(link):
+            # the wrapper is slow, not dead: a gate verdict gets the later
+            # retry; 'timeout' would count against protected.to
+            return None, 'gate', 'gate timed out after %ss' % timeout
         return None, 'timeout', 'timeout after %ss' % timeout
     return out.get('direct'), out.get('verdict', 'error'), out.get('error', '')
 
@@ -3779,6 +4121,9 @@ def AutoPlay(url, img=None, plot=''):
         addon.log('AUTOPLAY: %d sources for %s (%d fresh, %d held back by memory)'
                   % (total, url, fresh_total, len(held_back)))
         host_fails = {}
+        # gate links that failed to open and are queued for one more turn at
+        # the end of this list (see the verdict == 'gate' branch below)
+        gate_retries = set()
         dead_streak = 0
         played = False
         skip_fresh = False
@@ -3802,6 +4147,10 @@ def AutoPlay(url, img=None, plot=''):
                 addon.log('AUTOPLAY: skipping %s - %s already failed %d times '
                           'this run' % (link, host, host_fails[host]))
                 continue
+            # A gate link is a wrapper: a verdict from it describes the file
+            # behind the gate, not protected.to, so it must not write the
+            # dead-host or source memory under the gate host.
+            gate_link = _is_gate(link)
             label = link.rstrip('/').split('/')[-1].replace('.html', '')
             tier = _quality_tier(link)
             qlabel = ['1080p', '720p', 'unknown', 'low-res', '4K'][tier]
@@ -3817,11 +4166,24 @@ def AutoPlay(url, img=None, plot=''):
             if verdict == 'cancelled':
                 break  # 0/STOP pressed mid-resolve: stop now, not a dead source
             if not direct:
+                if verdict == 'gate' and link not in gate_retries:
+                    # The gate did not open, but the host behind the wrapper is
+                    # not the problem. Give the link one more turn at the END
+                    # of the attempt list instead of counting it as dead - a
+                    # challenge that timed out on this pass often answers on
+                    # the next one, and protected.to serves several mirrors.
+                    gate_retries.add(link)
+                    sources.append((link, host))
+                    total = len(sources)
+                    dead_streak = 0
+                    addon.log('AUTOPLAY: gate not solved (%s) - moved %s to the '
+                              'end of the attempt list' % (err, link))
+                    continue
                 # A host that keeps failing the same way is not worth another
                 # resolver round trip this run; one that is genuinely
                 # unreachable is remembered for the next run too. 'stale' is
                 # not counted: the host answered, only this file is gone.
-                if verdict in ('host_dead', 'empty', 'timeout'):
+                if not gate_link and verdict in ('host_dead', 'empty', 'timeout'):
                     host_fails[host] = host_fails.get(host, 0) + 1
                     if host_fails[host] == DEAD_HOST_LIMIT:
                         addon.log('AUTOPLAY: %s failed %d times this run - '
@@ -3841,12 +4203,13 @@ def AutoPlay(url, img=None, plot=''):
                 else:
                     dead_streak = 0
                 addon.log('AUTOPLAY resolve failed [%s] %s: %s' % (verdict, link, err))
-                if verdict == 'stale':
+                if verdict == 'stale' and not gate_link:
                     note_stale_source(link)
             if not direct:
-                note_source_result(url, host, False, verdict)
-                if verdict in ('rd_uncached', 'debrid_only'):
-                    note_refused_source(link)
+                if not gate_link:
+                    note_source_result(url, host, False, verdict)
+                    if verdict in ('rd_uncached', 'debrid_only'):
+                        note_refused_source(link)
                 if dead_streak >= DEAD_STREAK_LIMIT:
                     if held_back and idx + 1 <= fresh_total:
                         # do not resolve the rest of a dead fresh list just to
@@ -3915,11 +4278,15 @@ def AutoPlay(url, img=None, plot=''):
                 continue  # skip to next source
 
             played = True
-            # this host really delivered playback: remember it for next time
-            note_source_result(url, host, True)
-            # and if Real-Debrid had refused this file before, it does not any
-            # more - do not let the old 451 keep skipping it
-            forget_refused_source(link)
+            if not gate_link:
+                # this host really delivered playback: remember it for next
+                # time. A gate link is a wrapper, so its target host is what
+                # worked - do not store protected.to as the release's best
+                # host.
+                note_source_result(url, host, True)
+                # and if Real-Debrid had refused this file before, it does not
+                # any more - do not let the old 451 keep skipping it
+                forget_refused_source(link)
 
             # playing: watch until it stops (any stop = cancel autoplay)
             skipped_now = False
