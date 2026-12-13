@@ -1240,16 +1240,7 @@ def cloudflare_mode(url, timeout='60', attempts=2):
         addon.log('RLSBB+: site unreachable (no answer for %s)' % url)
         return ''
     result = six.ensure_text(result, encoding='utf-8', errors='ignore')
-    # from cloudscraper2 import CloudScraper
-    # import requests
-    # scraper = CloudScraper.create_scraper()
-    # ua = client.agent()
-    # scraper.headers.update({'User-Agent': ua})
-    # cookies = scraper.get(url).cookies.get_dict()
-    # headers = {'User-Agent': ua}
-    # req = requests.get(url, cookies=cookies, headers=headers)
-    # result = req.text
-    #xbmc.log('RESULTTTTT: %s' % result)
+
     return result
 
 
@@ -3423,101 +3414,30 @@ def _is_asset_url(url):
         return False
 
 
-# A GATE link (protected.to/f-...) is a wrapper: the page behind it carries a
-# challenge and only then shows the real hoster URL. The gate is opened once
-# per path and the answer is cached, so the several mirrors of one upload - or
-# every link of a season pack - do not pay the challenge again. The session is
-# kept as well: the clearance cookie it earns is what makes the next gate on
-# the same site cheap. TTL is short because the hoster URL behind a gate can
-# carry a time-limited token.
+# A GATE link (protected.to/f-...) is a wrapper: the page behind it can carry
+# the real hoster URL. There is no usable Cloudflare solver on the box, so
+# opening it is one plain GET. A challenge or a captcha returns the gate
+# verdict; the link is retried once at the end of the AutoPlay list and is
+# never marked as a dead host.
 GATE_TIMEOUT = 15
-GATE_CACHE_TTL = 6 * 3600
-GATE_CACHE_MAX = 200
 GATE_TARGET_HOSTS = (
     'rapidgator.net', 'nitroflare.com', 'uploady.io', 'frdl.io',
     '1fichier.com', 'turbobit.net', 'filespayout.com', 'fileq.net',
     'mdiaload.com', 'clicknupload', 'usersdrive.com',
 )
-_GATE_CACHE = {}
-_GATE_SESSION = None
-_GATE_SESSION_LOCK = threading.Lock()
 _GATE_BLOCK_RE = re.compile(
     r'just a moment|cf-browser-verification|challenge-platform|cf-chl-', re.I)
 _GATE_ASSET_RE = re.compile(
     r'\.(?:css|js|jpe?g|png|gif|webp|bmp|svg|ico|woff2?|ttf|eot)(?:\?|$)', re.I)
-_GATE_FORM_CAPTCHA_RE = re.compile(
+_GATE_CAPTCHA_RE = re.compile(
     r'captcha|g-recaptcha|h-captcha|turnstile', re.I)
 
 
-def _gate_cache_key(url):
-    """Cache key for one gate: its path, so http/https and mirrors share it."""
-    try:
-        return (urlparse(url).path or '').rstrip('/').lower()
-    except BaseException:
-        return ''
-
-
-def _gate_cache_get(url):
-    key = _gate_cache_key(url)
-    if not key:
-        return None
-    hit = _GATE_CACHE.get(key)
-    if hit and hit[1] > time.time():
-        return hit[0]
-    _GATE_CACHE.pop(key, None)
-    return None
-
-
-def _gate_cache_put(url, solved):
-    key = _gate_cache_key(url)
-    if not key or not solved:
-        return
-    if len(_GATE_CACHE) >= GATE_CACHE_MAX:
-        oldest = min(_GATE_CACHE, key=lambda k: _GATE_CACHE[k][1])
-        _GATE_CACHE.pop(oldest, None)
-    _GATE_CACHE[key] = (solved, time.time() + GATE_CACHE_TTL)
-
-
-def _gate_session():
-    """One session for every gate fetch, so a solved challenge is reused.
-
-    cloudscraper2 and the bundled cfscrape17 both know how to answer a
-    Cloudflare challenge; plain requests is the last resort. Import failures
-    are not fatal - the gate then simply fails to open and is retried later.
-    """
-    global _GATE_SESSION
-    with _GATE_SESSION_LOCK:
-        if _GATE_SESSION is None:
-            session = None
-            try:
-                from cloudscraper2 import CloudScraper
-                session = CloudScraper.create_scraper()
-            except BaseException:
-                pass
-            if session is None:
-                try:
-                    from resources.lib.modules.cfscrape17 import CloudflareScraper
-                    session = CloudflareScraper()
-                except BaseException:
-                    pass
-            if session is None:
-                session = requests.Session()
-            try:
-                session.headers.update({'User-Agent': client.randomagent(),
-                                        'Accept-Language': 'en-US,en;q=0.9'})
-            except BaseException:
-                pass
-            _GATE_SESSION = session
-    return _GATE_SESSION
-
-
-def _gate_fetch(url, data=None, timeout=GATE_TIMEOUT):
-    """GET (or POST `data`) with redirects followed. Returns (final_url, body)."""
-    session = _gate_session()
-    if data is None:
-        r = session.get(url, timeout=timeout, allow_redirects=True)
-    else:
-        r = session.post(url, data=data, timeout=timeout, allow_redirects=True)
+def _gate_fetch(url, timeout=GATE_TIMEOUT):
+    """One plain GET with redirects followed. Returns (final_url, body)."""
+    r = requests.get(url, headers={'User-Agent': client.randomagent(),
+                                   'Accept-Language': 'en-US,en;q=0.9'},
+                     timeout=timeout, allow_redirects=True)
     return (r.url or url), (r.text or '')
 
 
@@ -3532,8 +3452,8 @@ def _gate_ok_target(u):
             host = host[4:]
         # the guard host is Cloudflare's interstitial for this site, not the
         # file; the challenge endpoint and the site's own pages are not it
-        # either. A login page or a challenge URL cached as a solution would
-        # poison the gate cache for six hours.
+        # either. A login page or a challenge URL must not be returned as the
+        # solution.
         if (host.startswith('guard.') or host == 'challenges.cloudflare.com'
                 or 'rlsbb.' in host or _is_gate(u)):
             return False
@@ -3549,8 +3469,14 @@ def _gate_url_text(raw):
 
 
 def _gate_pick(urls, base):
-    """Best real link out of a gate page: a hoster/file URL, never an asset."""
-    best, best_score = '', -1
+    """Best real link out of a gate page: a hoster/file URL, never an asset.
+
+    A real gate page is full of ad/tracker links and its own navigation. A
+    link with no hoster and no file extension is not the target, so a zero
+    score is rejected instead of being returned as "the answer" (the captured
+    protected.to page links to an ad network this way).
+    """
+    best, best_score = '', 0
     for raw in urls:
         try:
             u = urljoin(base, _gate_url_text(raw))
@@ -3567,7 +3493,7 @@ def _gate_pick(urls, base):
                 score += 3
             if re.search(r'\.(?:rar|zip|7z)(?:\?|$)', p.path or '', re.I):
                 score += 2
-            if score > best_score:
+            if score > 0 and score > best_score:
                 best, best_score = u, score
         except BaseException:
             continue
@@ -3594,83 +3520,34 @@ def _extract_gate_target(body, base):
                       + re.findall(r'"(https?://[^"]+)"', body), base)
 
 
-def _gate_form(body, base):
-    """A plain POST form to continue through the gate, or None.
-
-    A form that asks for a captcha is never submitted: the add-on does not
-    solve those. That gate simply fails and is retried later in the run.
-    """
-    for m in re.finditer(r'<form\b([^>]*)>(.*?)</form>', body or '', re.S | re.I):
-        attrs, inner = m.group(1), m.group(2)
-        if not re.search(r'method=["\']?\s*post', attrs, re.I):
-            continue
-        if _GATE_FORM_CAPTCHA_RE.search(attrs + ' ' + inner):
-            continue
-        action = re.search(r'action=["\']([^"\']*)', attrs)
-        target = urljoin(base, action.group(1)) if action else base
-        data = {}
-        for tag in re.findall(r'<input\b[^>]*>', inner, re.I):
-            name = re.search(r'name=["\']([^"\']+)', tag)
-            value = re.search(r'value=["\']([^"\']*)', tag)
-            if name:
-                data[name.group(1)] = value.group(1) if value else ''
-        if data:
-            return target, data
-    return None
-
-
 def unwrap_gate(url, fetch=None, timeout=GATE_TIMEOUT):
-    """Open a GATE link and return (real_url, error). Never raises.
+    """Open a GATE link once with a plain fetch and return (real_url, error).
 
-    A solved gate is cached by path, so the next mirror of the same upload (or
-    the next link of a season pack) costs one dictionary lookup instead of a
-    second challenge. A failed gate is NOT cached: it gets another turn at the
-    end of the attempt list. The caller must treat the failure as a gate
-    problem, not as a dead host.
+    There is no bot-challenge solver and no cache: one GET is all the box can
+    do. A challenge, a captcha or a page without a target returns an error; the
+    caller treats that as a gate problem, moves the link to the end of the
+    attempt list once, and never marks the host dead. Never raises.
     """
-    cached = _gate_cache_get(url)
-    if cached:
-        addon.log('GATE: %s served from cache' % url)
-        return cached, ''
     fetch = fetch or _gate_fetch
-
-    def _call(target, data=None):
-        return fetch(target, data=data, timeout=timeout)
-
     try:
-        final, body = _call(url)
+        final, body = fetch(url, timeout=timeout)
     except BaseException as e:
         return None, 'gate fetch failed: %s' % e
     try:
         # Cloudflare sends the browser to guard.<site> for its challenge. That
-        # URL is not the file: caching it would poison the gate cache, so a
-        # challenge is a gate failure and gets the later retry instead.
+        # URL is not the file, so it must not be returned as the solution.
         final_host = (urlparse(final or '').netloc or '').lower().split(':')[0]
         if final_host.startswith('guard.'):
             return None, 'gate blocked by a bot challenge'
         if final and _gate_ok_target(final):
-            _gate_cache_put(url, final)
             return final, ''
         target = _extract_gate_target(body, final or url)
         if target:
-            _gate_cache_put(url, target)
             return target, ''
-        form = _gate_form(body, final or url)
-        if form:
-            final2, body2 = _call(form[0], form[1])
-            host2 = (urlparse(final2 or '').netloc or '').lower().split(':')[0]
-            if host2.startswith('guard.'):
-                return None, 'gate blocked by a bot challenge'
-            if final2 and _gate_ok_target(final2):
-                _gate_cache_put(url, final2)
-                return final2, ''
-            target = _extract_gate_target(body2, final2 or form[0])
-            if target:
-                _gate_cache_put(url, target)
-                return target, ''
-            body = body2
         if _GATE_BLOCK_RE.search(body or ''):
             return None, 'gate blocked by a bot challenge'
+        if _GATE_CAPTCHA_RE.search(body or ''):
+            return None, 'gate asks for a captcha'
         return None, 'no target link on the gate page'
     except BaseException as e:
         return None, 'gate parse failed: %s' % e
