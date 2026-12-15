@@ -1,0 +1,18 @@
+services:
+  gate-resolver:
+    build: .
+    image: rlsbb-gate-resolver:latest
+    container_name: rlsbb-gate-resolver
+    ports:
+      # LAN only: block 8790 from the internet in the host firewall.
+      - "8790:8790"
+    volumes:
+      - gate-resolver-data:/data
+    environment:
+      GATE_BROWSER_WAIT: "90"
+      GATE_WARM_CHECK: "300"
+      GATE_WARM_AFTER: "1200"
+    restart: unless-stopped
+
+volumes:
+  gate-resolver-data:

@@ -1,0 +1,10 @@
+# Runtime state: private cookies and codes, never commit.
+.venv/
+chrome-profile/
+__pycache__/
+.ruff_cache/
+*.pyc
+*.log
+debug/
+codes.json
+session.json

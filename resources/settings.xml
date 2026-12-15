@@ -3,6 +3,8 @@
     <category label="GENERAL">
         <setting type="lsep" label="Select Domain" />
         <setting id="domain" label="DOMAIN" type="select" values="RLSBB.CC|RLSBB.TO|RLSBB.UNBLOCKIT.MOV|RLSBB.UNBLOCKIT.IST|RELEASEBB.NET|RLSBB.UNBLOCKIT.DAD|RLSBB.IN" default="RLSBB.IN"/>
+        <setting type="lsep" label="GATE RESOLVER" />
+        <setting id="gate_resolver" type="text" label="Gate resolver URL (optional; empty = plain fetch)" default="" />
         <setting type="lsep" label="LINKS/SIZE" />
         <setting id="test.links" label="Remove 'DEAD' Links|Show File Size" type="bool" default="false"/>
         <setting type="lsep" label="EZTV" />

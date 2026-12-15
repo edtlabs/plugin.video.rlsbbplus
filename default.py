@@ -3414,12 +3414,52 @@ def _is_asset_url(url):
         return False
 
 
+_UPLOADY_URL_RE = re.compile(
+    r'^https?://(?:www\.)?uploady\.io/(?:embed-)?([0-9A-Za-z]+)', re.I)
+_VIDEO_TAG_SRC_RE = re.compile(
+    r'<video\b[^>]*\bsrc\s*=\s*["\']([^"\']+)["\']', re.I)
+
+
+def _uploady_free_stream(link):
+    """Return the <video> stream URL from an Uploady embed page.
+
+    ResolveURL's generic scraper also matches the site's JSON-LD logo "url"
+    (uploady.io/assets/images/logopremwhite.svg), and with auto_pick on it
+    returns that SVG before the real video.mp4. Read the video tag ourselves
+    so the free route works.
+    """
+    m = _UPLOADY_URL_RE.match(str(link or '').strip())
+    if not m:
+        return None
+    try:
+        r = requests.get('https://uploady.io/embed-%s.html' % m.group(1),
+                         headers={'User-Agent': client.randomagent()},
+                         timeout=15, allow_redirects=True)
+        if r.status_code != 200:
+            return None
+        vm = _VIDEO_TAG_SRC_RE.search(r.text or '')
+        if not vm:
+            return None
+        direct = vm.group(1).replace('&amp;', '&').strip()
+        if not direct.lower().startswith(('http://', 'https://')):
+            return None
+        if _is_asset_url(direct):
+            return None
+        return direct
+    except BaseException:
+        return None
+
+
 # A GATE link (protected.to/f-...) is a wrapper: the page behind it can carry
 # the real hoster URL. There is no usable Cloudflare solver on the box, so
 # opening it is one plain GET. A challenge or a captcha returns the gate
 # verdict; the link is retried once at the end of the AutoPlay list and is
 # never marked as a dead host.
 GATE_TIMEOUT = 15
+# The resolver runs on the laptop (see kodi-debug/gate-resolver). It may need
+# a browser check on a cold start, so it gets a little longer than one GET,
+# but still less than the 25 s resolve cap.
+GATE_RESOLVER_TIMEOUT = 20
 GATE_TARGET_HOSTS = (
     'rapidgator.net', 'nitroflare.com', 'uploady.io', 'frdl.io',
     '1fichier.com', 'turbobit.net', 'filespayout.com', 'fileq.net',
@@ -3439,6 +3479,37 @@ def _gate_fetch(url, timeout=GATE_TIMEOUT):
                                    'Accept-Language': 'en-US,en;q=0.9'},
                      timeout=timeout, allow_redirects=True)
     return (r.url or url), (r.text or '')
+
+
+def _gate_resolver_base():
+    """The optional laptop resolver address, or '' for the plain path."""
+    try:
+        base = (control.setting('gate_resolver') or '').strip().rstrip('/')
+    except BaseException:
+        return ''
+    if not base:
+        return ''
+    if '://' not in base:
+        base = 'http://' + base
+    if base.endswith('/resolve'):
+        base = base[:-len('/resolve')]
+    return base
+
+
+def _gate_resolver_lookup(url, base, timeout=GATE_RESOLVER_TIMEOUT):
+    """Ask the laptop resolver for the real link. Returns (url, error)."""
+    try:
+        r = requests.get(base + '/resolve', params={'url': url}, timeout=timeout)
+        data = r.json()
+        links = data.get('links') or []
+        if isinstance(links, str):
+            links = [links]
+        for link in links:
+            if _gate_ok_target(link):
+                return link, ''
+        return None, (data.get('error') or 'resolver returned no useful link')
+    except BaseException as e:
+        return None, 'resolver failed: %s' % e
 
 
 def _gate_ok_target(u):
@@ -3520,14 +3591,23 @@ def _extract_gate_target(body, base):
                       + re.findall(r'"(https?://[^"]+)"', body), base)
 
 
-def unwrap_gate(url, fetch=None, timeout=GATE_TIMEOUT):
-    """Open a GATE link once with a plain fetch and return (real_url, error).
+def unwrap_gate(url, fetch=None, timeout=GATE_TIMEOUT, resolver=None):
+    """Turn a GATE link into the real URL. Never raises.
 
-    There is no bot-challenge solver and no cache: one GET is all the box can
-    do. A challenge, a captcha or a page without a target returns an error; the
-    caller treats that as a gate problem, moves the link to the end of the
-    attempt list once, and never marks the host dead. Never raises.
+    When the optional laptop resolver is set, it does the browser check and
+    the captcha and returns the real link. On any resolver problem the add-on
+    falls back to the one plain GET the box can do itself, so a box without
+    the resolver behaves exactly as before. There is no local cache: the
+    caller treats a gate error as a gate problem and retries once.
     """
+    base = _gate_resolver_base() if resolver is None else resolver
+    if base:
+        solved, resolver_err = _gate_resolver_lookup(url, base)
+        if solved:
+            addon.log('GATE resolver: %s -> %s' % (url, solved))
+            return solved, ''
+        addon.log('GATE resolver failed for %s (%s), trying one plain GET'
+                  % (url, resolver_err))
     fetch = fetch or _gate_fetch
     try:
         final, body = fetch(url, timeout=timeout)
@@ -3568,6 +3648,10 @@ def _hmf_resolve(link, include_universal):
             return None, 'gate', gate_err
         addon.log('GATE: %s -> %s' % (link, solved))
         link = solved
+    if not include_universal:
+        uploady_direct = _uploady_free_stream(link)
+        if uploady_direct:
+            return uploady_direct, 'ok', ''
     import resolveurl
     try:
         hmf = resolveurl.HostedMediaFile(url=link, include_universal=include_universal)
@@ -3575,6 +3659,9 @@ def _hmf_resolve(link, include_universal):
             return None, 'no_route', 'no resolver claims %s' % link
         direct = hmf.resolve(include_universal=include_universal)
         if direct and _is_asset_url(direct):
+            uploady_direct = _uploady_free_stream(link)
+            if uploady_direct:
+                return uploady_direct, 'ok', ''
             return None, 'host_dead', ('resolver returned a page asset, not a video: %s'
                                        % str(direct).split('|', 1)[0])
         return direct, ('ok' if direct else 'empty'), ('' if direct else 'resolved to nothing')

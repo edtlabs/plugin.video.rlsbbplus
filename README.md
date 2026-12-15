@@ -227,6 +227,24 @@ It is still honest about where it comes from. The code is a fork of
 From 2.3.9 the add-on keeps itself updated from that repository, only while
 nothing is playing.
 
+## Gate links
+
+Some `protected.to` links are wrappers: a Cloudflare check and a captcha hide
+the real hoster page. The add-on cannot pass that check from Kodi. The optional
+helper in [`tools/gate-resolver/`](tools/gate-resolver/README.md) runs on a
+computer you control, with real Chrome, over your own LAN or Tailscale. It does
+not use the author's machine. Other sources do not need it. From a source
+checkout of this repository:
+
+    cd tools/gate-resolver
+    ./setup.sh
+    ./run.sh
+
+Set **Add-ons → RLSBB+ → Settings → General → Gate resolver URL** to the
+address `run.sh` prints, for example `http://100.64.0.10:8790`. Leave it empty
+to keep the plain behaviour: gate links then fail, and everything else works as
+before.
+
 ## Compatibility
 
 - Kodi 19 or newer. Verified on **Kodi 21.2 Omega**, Android 13, arm64-v8a,
