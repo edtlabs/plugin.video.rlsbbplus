@@ -14,11 +14,13 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.29** — adds the optional gate resolver helper for `protected.to/f-...`
-gate links and fixes free Uploady playback. The helper in `tools/gate-resolver/`
-passes the Cloudflare check and solves the captcha so the add-on can reach the
-real hoster link; set its address in **Settings → General → Gate resolver URL**.
-Uploady free links now come straight from the Uploady page.
+**2.3.29** — adds the Single File RAR backup fallback, with a buffering notice
+up to 25% and a Yes/No resume prompt after a stop or crash, plus the optional
+gate resolver helper for `protected.to/f-...` gate links and fixes free Uploady
+playback. The helper in `tools/gate-resolver/` passes the Cloudflare check and
+solves the captcha so the add-on can reach the real hoster link; set its
+address in **Settings → General → Gate resolver URL**. Uploady free links now
+come straight from the Uploady page.
 
 ## Why this is a complete revision
 
@@ -60,6 +62,14 @@ It is still honest about where it comes from. The code is a fork of
   screen, and holding 0 works too. The same episode does not start again when
   Kodi redraws the folder.
 - **No replays.** A finished video ends instead of looping back to source 1.
+- **Backup RAR as a last resort.** If every normal source fails, AutoPlay
+  downloads the page's *Single File RAR: RAPiDGATOR Backup* through Real-Debrid
+  and starts the video once 25% is downloaded. A buffering notification shows
+  the progress to 25% until playback starts. The rest keeps downloading while
+  you watch. If playback stops early or Kodi crashes, a Yes/No prompt offers to
+  resume from the saved time. This needs the optional gate resolver for the
+  backup link and a Real-Debrid account. It works with unencrypted RAR4 stored
+  (uncompressed) single-video archives; other archive types are skipped.
 - **Resume where you were.** A Yes/No prompt offers to continue an interrupted
   video from its exact time.
 - **No freezes.** The old "loading forever after Back/STOP" and "Kodi freezes

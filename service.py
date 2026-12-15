@@ -652,6 +652,20 @@ def _autoplay_owns_playback():
         return False
 
 
+def _clear_stale_autoplay_marker():
+    """Remove an AutoPlay marker left behind by a Kodi crash/restart.
+
+    Called once from service startup, before any plugin AutoPlay can be alive;
+    keeping a stale marker would suppress the service's resume prompts forever.
+    """
+    try:
+        if os.path.exists(AUTOPLAY_ACTIVE_FILE):
+            os.remove(AUTOPLAY_ACTIVE_FILE)
+            log('cleared stale autoplay active marker after restart')
+    except Exception:
+        pass
+
+
 def _note_autoplay_sighting():
     """Record that AutoPlay is alive right now (called from the main loop)."""
     global _AUTOPLAY_LAST_SEEN
@@ -768,10 +782,11 @@ def offer_resume(item, already_asked):
     try:
         answer = xbmcgui.Dialog().yesno(
             'Playback stopped',
-            title or 'Resume playback?',
-            'Stopped at %s of %s (%s left). Resume from here?'
-            % (_hhmmss(elapsed), _hhmmss(total), _hhmmss(remaining)),
-            nolabel='No', yeslabel='Yes', autoclose=RESUME_PROMPT_TIMEOUT)
+            '%s\nStopped at %s of %s (%s left). Resume from here?'
+            % (title or 'Resume playback?', _hhmmss(elapsed),
+               _hhmmss(total), _hhmmss(remaining)),
+            nolabel='No', yeslabel='Yes',
+            autoclose=RESUME_PROMPT_TIMEOUT * 1000)
     except Exception as e:
         log('resume dialog failed: %s' % e, xbmc.LOGWARNING)
         return False
@@ -1033,10 +1048,11 @@ class RBBPlayer(xbmc.Player):
         try:
             answer = xbmcgui.Dialog().yesno(
                 'Continue watching?',
-                title or os.path.basename(path),
-                'You stopped at %s of %s. Continue from there?'
-                % (_hhmmss(elapsed), _hhmmss(total)),
-                nolabel='No', yeslabel='Yes', autoclose=CONTINUE_PROMPT_TIMEOUT)
+                '%s\nYou stopped at %s of %s. Continue from there?'
+                % (title or os.path.basename(path),
+                   _hhmmss(elapsed), _hhmmss(total)),
+                nolabel='No', yeslabel='Yes',
+                autoclose=CONTINUE_PROMPT_TIMEOUT * 1000)
         except Exception as e:
             log('continue dialog failed: %s' % e, xbmc.LOGWARNING)
             return
@@ -1122,12 +1138,18 @@ def _carry_over_profile():
 
 def main():
     _carry_over_profile()
+    _clear_stale_autoplay_marker()
     _ensure_keymap()
     log('service started (auto-subs: %s)' % (ADDON.getSetting('subtitle.auto') or 'true'))
     log('end-of-playback: stop-not-replay=%s, resume-prompt=%s'
         % (ADDON.getSetting('replay.guard') or 'true',
            ADDON.getSetting('resume.prompt') or 'true'))
     cleanup_subtitles_cache()
+    try:
+        from resources.lib.modules import backuprar
+        backuprar.cleanup_cache(os.path.join(DATA_PATH, 'backup-cache'))
+    except Exception:
+        pass
     monitor = xbmc.Monitor()
     player = RBBPlayer()
     _adopt_running_playback(player)
@@ -1154,6 +1176,11 @@ def main():
             log('present_resume error: %s' % e, xbmc.LOGWARNING)
         if time.time() - last_cleanup > CLEANUP_INTERVAL_S:
             cleanup_subtitles_cache()
+            try:
+                from resources.lib.modules import backuprar
+                backuprar.cleanup_cache(os.path.join(DATA_PATH, 'backup-cache'))
+            except Exception:
+                pass
             last_cleanup = time.time()
         if updater is not None:
             try:

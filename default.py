@@ -3815,6 +3815,419 @@ class AutoPlayPlayer(xbmc.Player):
         self.stopped = True
 
 
+def _autoplay_backup_fallback(html, release_url, player, monitor, cancel_fn,
+                              open_progress, progress_update, close_progress,
+                              img, plot):
+    """Last resort after every normal source failed: fetch the page's
+    Single File RAR backup through Real-Debrid and play it from 25% buffered.
+
+    Returns 'played' (the video finished), 'cancelled' (user stopped) or
+    'none' (no backup worked).
+    """
+    try:
+        from resources.lib.modules import backuprar
+    except Exception as e:
+        addon.log('AUTOPLAY backup: module unavailable: %s' % e)
+        return 'none'
+    try:
+        from resources.lib.modules import resume as resumepoint
+    except Exception:
+        resumepoint = None
+    entries = backuprar.find_backups(html)
+    if not entries:
+        addon.log('AUTOPLAY backup: no Single File RAR backup link on this page')
+        return 'none'
+    addon.log('AUTOPLAY backup: %d backup RAR link(s) found' % len(entries))
+    rd_check = getattr(backuprar, 'rd_configured', None)
+    if rd_check is not None:
+        try:
+            if not rd_check():
+                addon.log('AUTOPLAY backup: Real-Debrid is not authorised - '
+                          'skipping backup RARs')
+                return 'none'
+        except Exception:
+            pass
+    cache_dir = os.path.join(control.dataPath, 'backup-cache')
+    total = len(entries)
+    max_attempts = getattr(backuprar, 'MAX_BACKUP_ATTEMPTS', 5)
+    attempted = 0
+    profile_dir = control.dataPath
+    resume_enabled = False
+    if resumepoint is not None:
+        try:
+            resume_enabled = (control.setting('resume.prompt') or 'true') == 'true'
+        except Exception:
+            resume_enabled = True
+
+    def _notify_buffering():
+        try:
+            xbmcgui.Dialog().notification(
+                'RLSBB+',
+                'Buffering backup RAR to %d%% before playing'
+                % backuprar.BACKUP_START_PERCENT,
+                xbmcgui.NOTIFICATION_INFO, 10000)
+        except Exception:
+            pass
+
+    def _read_player_position():
+        elapsed = total = 0.0
+        try:
+            fn = getattr(player, 'getTime', None)
+            if callable(fn):
+                elapsed = float(fn() or 0.0)
+        except Exception:
+            elapsed = 0.0
+        try:
+            fn = getattr(player, 'getTotalTime', None)
+            if callable(fn):
+                total = float(fn() or 0.0)
+        except Exception:
+            total = 0.0
+        return elapsed, total
+
+    def _save_backup_continue(video_name, elapsed, total):
+        if not resume_enabled or resumepoint is None:
+            return
+        try:
+            resumepoint.save(profile_dir, video_name, video_name,
+                             elapsed, total)
+        except Exception:
+            pass
+
+    def _ask_resume(title_text, elapsed, total, continue_prompt=False):
+        if (not resume_enabled or resumepoint is None
+                or not resumepoint.worth_saving(elapsed, total)):
+            return False
+        try:
+            if continue_prompt:
+                heading = 'Continue watching?'
+                if total > 0:
+                    line = ('You stopped at %s of %s. Continue from there?'
+                            % (resumepoint.hhmmss(elapsed),
+                               resumepoint.hhmmss(total)))
+                else:
+                    line = ('You stopped at %s. Continue from there?'
+                            % resumepoint.hhmmss(elapsed))
+            else:
+                heading = 'Playback stopped'
+                if total > 0:
+                    left = max(0, total - elapsed)
+                    line = ('Stopped at %s of %s (%s left). Resume from here?'
+                            % (resumepoint.hhmmss(elapsed),
+                               resumepoint.hhmmss(total),
+                               resumepoint.hhmmss(left)))
+                else:
+                    line = ('Stopped at %s. Resume from here?'
+                            % resumepoint.hhmmss(elapsed))
+            message = '%s\n%s' % (title_text, line)
+            return bool(xbmcgui.Dialog().yesno(
+                heading, message, nolabel='No', yeslabel='Yes',
+                autoclose=resumepoint.PROMPT_TIMEOUT * 1000))
+        except Exception as e:
+            addon.log('AUTOPLAY backup: resume dialog failed: %s' % e)
+            return False
+
+    def _check_saved_continue(video_name, variant):
+        if not resume_enabled or resumepoint is None:
+            return 0.0
+        try:
+            point = resumepoint.load(profile_dir)
+            if not point or not resumepoint.usable(point):
+                return 0.0
+            if not resumepoint.matches(point, video_name, variant):
+                return 0.0
+            elapsed = float(point.get('elapsed') or 0)
+            total = float(point.get('total') or 0)
+            addon.log('AUTOPLAY backup: saved continue point %s of %s'
+                      % (resumepoint.hhmmss(elapsed),
+                         resumepoint.hhmmss(total)))
+            close_progress()
+            answer = _ask_resume(video_name, elapsed, total,
+                                 continue_prompt=True)
+            if not answer:
+                resumepoint.clear(profile_dir)
+                return 0.0
+            return elapsed
+        except Exception as e:
+            addon.log('AUTOPLAY backup: continue point check failed: %s' % e)
+            return 0.0
+
+    def _stop_own_playback():
+        """Stop playback we started ourselves, then clear the stop latch
+        onPlayBackStopped sets for our own player.stop()."""
+        try:
+            if player.isPlaying():
+                player.stop()
+        except Exception:
+            pass
+        end = time.time() + 2.0
+        while time.time() < end and not player.stopped:
+            if monitor.abortRequested():
+                break
+            monitor.waitForAbort(0.1)
+        player.cancel_requested = False
+
+    for idx, entry in enumerate(entries):
+        if attempted >= max_attempts:
+            addon.log('AUTOPLAY backup: tried %d backup(s), leaving %d untried'
+                      % (attempted, total - idx))
+            break
+        if monitor.abortRequested() or cancel_fn():
+            return 'cancelled'
+        attempted += 1
+        variant = entry.get('variant') or 'Single File RAR backup'
+        open_progress()
+        progress_update(0, 'Resolving backup RAR %d/%d...\n%s'
+                        % (idx + 1, total, variant))
+        bp = None
+        try:
+            resolve_result = {}
+
+            def _resolve_backup_entry():
+                try:
+                    au, aerr = backuprar.resolve_backup(
+                        entry['url'], unwrap_gate)
+                    if not au:
+                        resolve_result['value'] = (
+                            None, aerr or 'no archive link', None)
+                        return
+                    direct = backuprar.unrestrict_archive(au)
+                    resolve_result['value'] = (au, '', direct)
+                except Exception as e:
+                    resolve_result['exc'] = e
+
+            rt = threading.Thread(target=_resolve_backup_entry,
+                                  name='rbb-backup-resolve', daemon=True)
+            rt.start()
+            while rt.is_alive():
+                if monitor.abortRequested() or cancel_fn():
+                    addon.log('AUTOPLAY backup: cancelled while resolving '
+                              'backup %d/%d' % (idx + 1, total))
+                    return 'cancelled'
+                monitor.waitForAbort(0.25)
+            if 'exc' in resolve_result:
+                exc = resolve_result['exc']
+                if isinstance(exc, backuprar.BackupAuthError):
+                    addon.log('AUTOPLAY backup: Real-Debrid authorisation '
+                              'failed: %s' % exc)
+                    return 'none'
+                addon.log('AUTOPLAY backup %d/%d error: %s'
+                          % (idx + 1, total, exc))
+                continue
+            archive_url, err, direct_url = resolve_result.get(
+                'value', (None, 'backup resolve stopped', None))
+            if not archive_url:
+                addon.log('AUTOPLAY backup %d/%d: %s' % (
+                    idx + 1, total, err or 'no archive link'))
+                continue
+            if not direct_url:
+                addon.log('AUTOPLAY backup %d/%d: Real-Debrid returned no link'
+                          % (idx + 1, total))
+                continue
+            addon.log('AUTOPLAY backup: Real-Debrid link ready for %s' % variant)
+            bp = None
+            local_url = ''
+            video_name = variant
+            resume_from = 0.0
+            entry_continue_checked = False
+            while True:
+                try:
+                    if bp is None:
+                        open_progress()
+                        last_pct = [-1]
+
+                        def _backup_progress(percent, downloaded, size):
+                            if percent == last_pct[0]:
+                                return
+                            last_pct[0] = percent
+                            target = max(1, backuprar.BACKUP_START_PERCENT)
+                            bar = max(0, min(100, int(
+                                percent * 100.0 / target)))
+                            progress_update(
+                                bar,
+                                'Buffering backup RAR to %d%% before playing '
+                                '(%d%% downloaded)\n%s'
+                                % (target, percent, variant))
+
+                        _notify_buffering()
+                        progress_update(
+                            0, 'Buffering backup RAR to %d%% before '
+                            'playing...\n%s'
+                            % (backuprar.BACKUP_START_PERCENT, variant))
+                        bp = backuprar.BackupPlayback(direct_url, cache_dir)
+                        bp.start()
+                        local_url, wait_err = bp.wait_ready(
+                            progress_cb=_backup_progress,
+                            cancel_cb=lambda: bool(
+                                monitor.abortRequested() or cancel_fn()))
+                        if not local_url:
+                            addon.log('AUTOPLAY backup %d/%d failed: %s'
+                                      % (idx + 1, total, wait_err))
+                            if (wait_err == 'cancelled'
+                                    or monitor.abortRequested()
+                                    or cancel_fn()):
+                                return 'cancelled'
+                            break
+                        video_name = ((bp.info or {}).get('name')
+                                      or variant)
+                        addon.log('AUTOPLAY backup ready: %s -> %s'
+                                  % (local_url, video_name))
+                    if not entry_continue_checked:
+                        entry_continue_checked = True
+                        resume_from = _check_saved_continue(
+                            video_name, variant)
+                    liz = xbmcgui.ListItem(video_name)
+                    liz.setArt({'icon': 'DefaultVideo.png',
+                                'thumbnail': img, 'poster': img})
+                    liz.setInfo(type='Video', infoLabels={
+                        'Title': video_name, 'Plot': plot})
+                    liz.setProperty('IsPlayable', 'true')
+                    player.av_started = False
+                    player.stopped = False
+                    player.ended = False
+                    _note_autoplay_current(entry['url'])
+                    player.play(local_url, liz)
+                    deadline = time.time() + 30
+                    while time.time() < deadline:
+                        if player.av_started or player.stopped:
+                            break
+                        if monitor.abortRequested() or cancel_fn():
+                            break
+                        monitor.waitForAbort(0.5)
+                    close_progress()
+                    if not player.av_started:
+                        if player.isPlaying():
+                            _stop_own_playback()
+                        addon.log('AUTOPLAY backup never started: %s'
+                                  % entry['url'])
+                        if monitor.abortRequested() or cancel_fn():
+                            return 'cancelled'
+                        break
+                    if resume_from > 0:
+                        try:
+                            player.seekTime(resume_from)
+                            label = (resumepoint.hhmmss(resume_from)
+                                     if resumepoint is not None
+                                     else str(int(resume_from)))
+                            addon.log('AUTOPLAY backup: resumed at %s'
+                                      % label)
+                        except Exception as e:
+                            addon.log('AUTOPLAY backup seek failed: %s' % e)
+                        resume_from = 0.0
+                    skipped = False
+                    last_elapsed = 0.0
+                    last_total = 0.0
+                    last_save = time.time()
+                    while not player.stopped:
+                        e_now, t_now = _read_player_position()
+                        if e_now > 0:
+                            last_elapsed = e_now
+                        if t_now > 0:
+                            last_total = t_now
+                        now = time.time()
+                        if (resume_enabled and resumepoint is not None
+                                and now - last_save >= resumepoint.SAVE_EVERY):
+                            last_save = now
+                            _save_backup_continue(video_name,
+                                                  last_elapsed, last_total)
+                        if monitor.abortRequested() or cancel_fn():
+                            break
+                        if _autoplay_skip_check(entry['url']):
+                            skipped = True
+                            break
+                        if bp.error:
+                            break
+                        monitor.waitForAbort(0.5)
+                    e_now, t_now = _read_player_position()
+                    if e_now > 0:
+                        last_elapsed = e_now
+                    if t_now > 0:
+                        last_total = t_now
+                    if skipped:
+                        _stop_own_playback()
+                        addon.log('AUTOPLAY backup skipped: %s - trying next '
+                                  'backup' % entry['url'])
+                        if monitor.abortRequested() or cancel_fn():
+                            return 'cancelled'
+                        break
+                    if player.ended and not player.cancel_requested:
+                        try:
+                            if player.isPlaying():
+                                player.stop()
+                        except Exception:
+                            pass
+                        if resumepoint is not None:
+                            resumepoint.clear(profile_dir)
+                        _mark_release_finished(release_url)
+                        _clear_playlist_on_exit()
+                        return 'played'
+                    had_flag = False
+                    try:
+                        had_flag = os.path.exists(AUTOPLAY_CANCEL_FILE)
+                    except Exception:
+                        pass
+                    latched_before = bool(
+                        getattr(player, 'cancel_latched', False))
+                    cancel_called = bool(cancel_fn())
+                    if bp.error:
+                        is_user_cancel = bool(
+                            monitor.abortRequested() or had_flag
+                            or latched_before)
+                    else:
+                        is_user_cancel = bool(
+                            player.cancel_requested or cancel_called)
+                    if is_user_cancel:
+                        addon.log('AUTOPLAY backup stopped by user: %s'
+                                  % entry['url'])
+                    elif bp.error:
+                        addon.log('AUTOPLAY backup download failed during '
+                                  'playback: %s' % bp.error)
+                    else:
+                        addon.log('AUTOPLAY backup playback stopped early: %s'
+                                  % entry['url'])
+                    if player.isPlaying():
+                        _stop_own_playback()
+                    _save_backup_continue(video_name, last_elapsed,
+                                          last_total)
+                    close_progress()
+                    want_resume = _ask_resume(
+                        video_name, last_elapsed, last_total,
+                        continue_prompt=False)
+                    if want_resume:
+                        resume_from = last_elapsed
+                        player.cancel_requested = False
+                        player.cancel_latched = False
+                        if monitor.abortRequested():
+                            return 'cancelled'
+                        if bp.error:
+                            bp.stop()
+                            bp = None
+                        continue
+                    if resumepoint is not None:
+                        resumepoint.clear(profile_dir)
+                    if is_user_cancel:
+                        try:
+                            if player.isPlaying():
+                                player.stop()
+                        except Exception:
+                            pass
+                        _mark_release_stopped(release_url)
+                        _clear_playlist_on_exit('stopped by user')
+                        return 'cancelled'
+                    break
+                except Exception:
+                    addon.log('AUTOPLAY backup error: %s'
+                              % traceback.format_exc())
+                    break
+        except Exception:
+            addon.log('AUTOPLAY backup error: %s' % traceback.format_exc())
+        finally:
+            close_progress()
+            if bp is not None:
+                bp.stop()
+    return 'none'
+
+
 def AutoPlay(url, img=None, plot=''):
     """Try each source in quality order until one plays.
 
@@ -4030,14 +4443,16 @@ def AutoPlay(url, img=None, plot=''):
             if html and not cancelled:
                 write_release_cache(url, html)
         raw = collect_sources(html) if html else []
+        no_sources_dialog = None
         if not raw:
-            if not cancelled:
-                control.infoDialog('[COLOR red]No sources found[/COLOR]', NAME, ICON, 4000)
-            else:
+            if cancelled:
                 # used to return in total silence, which made a cancelled run
                 # indistinguishable from a run that never started
                 addon.log('AUTOPLAY: cancelled before any source was fetched')
-            return
+                return
+            no_sources_dialog = ('[COLOR red]No sources found[/COLOR]', 4000)
+            addon.log('AUTOPLAY: no normal sources for %s - will still try '
+                      'Single File RAR backup' % url)
         # QUALITY FIRST. The site's own 1080p/720p uploads are tried before
         # lower qualities, and a longer list must never change which link
         # plays first - so the tier is the primary key and the page's own
@@ -4065,11 +4480,13 @@ def AutoPlay(url, img=None, plot=''):
                       % (len(sources) - len(_kept)))
             sources = _kept
         if not sources:
-            control.infoDialog(
-                '[COLOR red]Every source for this release is skipped[/COLOR]\n'
-                'Open the release listing, long-press a source and choose '
-                '"Un-skip" to see them again.', NAME, ICON, 9000)
-            return
+            if raw:
+                no_sources_dialog = (
+                    '[COLOR red]Every source for this release is skipped[/COLOR]\n'
+                    'Open the release listing, long-press a source and choose '
+                    '"Un-skip" to see them again.', 9000)
+                addon.log('AUTOPLAY: every normal source is skipped - will still '
+                          'try Single File RAR backup')
         # The failure memory is a shortcut, not a verdict: links it remembers
         # as bad (a Real-Debrid 451, a file that was gone, a host that did not
         # answer) go to the END of the attempt list instead of being dropped
@@ -4307,11 +4724,28 @@ def AutoPlay(url, img=None, plot=''):
             _clear_playlist_on_exit('stopped by user')
             break
 
+        # Every normal source failed. The page's Single File RAR backup can
+        # still play, fetched through Real-Debrid and started at 25% buffered.
+        if (not played and not cancelled and not monitor.abortRequested()
+                and not player.isPlaying()
+                and not _autoplay_cancel_check(player)):
+            addon.log('AUTOPLAY: no normal source played - trying Single File RAR backup')
+            backup_result = _autoplay_backup_fallback(
+                html, url, player, monitor, lambda: _autoplay_cancel_check(player),
+                _open_progress, _progress, _close_progress, img, plot)
+            if backup_result == 'played':
+                played = True
+            elif backup_result == 'cancelled':
+                cancelled = True
+
         if not monitor.abortRequested():
             if cancelled or _autoplay_cancel_check(player):
                 control.infoDialog('[COLOR gold]AutoPlay:[/COLOR] cancelled', NAME, ICON, 3000)
             elif played:
                 control.infoDialog('AutoPlay finished', NAME, ICON, 3000)
+            elif no_sources_dialog:
+                control.infoDialog(no_sources_dialog[0], NAME, ICON,
+                                   no_sources_dialog[1])
             else:
                 # Saying "finished" here was actively misleading: every source
                 # had already failed (RD 451 not cached / dead host), so nothing

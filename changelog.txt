@@ -1,6 +1,8 @@
-+ [B][COLOR lime]2.3.29[/B][/COLOR] [COLOR gold](14-12-2026)[/COLOR]
++ [B][COLOR lime]2.3.29[/B][/COLOR] [COLOR gold](15-12-2026)[/COLOR]
+- NEW Single File RAR backup as a last resort when every normal source fails: AutoPlay resolves the post's backup link through the gate resolver and Real-Debrid and starts it once 25% is buffered, with a buffering notice up to 25% and a Yes/No prompt to resume after any early stop or crash. Needs the gate resolver and Real-Debrid; works with unencrypted stored RAR4 single-video archives only
 - NEW optional gate resolver for `protected.to/f-...` gate links: run the helper in `tools/gate-resolver/` from the [RLSBB+ GitHub repository](https://github.com/edtlabs/plugin.video.rlsbbplus/tree/main/tools/gate-resolver) on your own computer with Chrome, then set its address in Settings → General → Gate resolver URL. It passes the Cloudflare check and solves the captcha so the add-on can reach the real hoster link. Leave it empty and gate links fail as before; every other source works without it
 - FIXED free Uploady links not playing: the old resolver picked the Uploady logo image from the page data instead of the video file. The add-on now reads the video link straight from the Uploady page
+- FIXED resume Yes/No dialogs failing or closing at once on Kodi 19+: the prompt now uses the current dialog arguments and its 30-second timeout, so Yes and No work
 
 + [B][COLOR lime]2.3.28[/B][/COLOR] [COLOR gold](12-12-2026)[/COLOR]
 - removed a retired helper add-on from the update bookkeeping; playback and updates are unchanged
