@@ -14,9 +14,10 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.29** — adds the Single File RAR backup fallback, with a buffering notice
-up to 25% and a Yes/No resume prompt after a stop or crash, plus the optional
-gate resolver helper for `protected.to/f-...` gate links and fixes free Uploady
+**2.3.30** — adds the Single File RAR backup fallback, with a buffering notice
+up to 25% and a Yes/No resume prompt after a stop or crash, and fixes the
+resume Yes/No dialogs on Kodi 19+. Built on 2.3.29, which added the optional
+gate resolver helper for `protected.to/f-...` gate links and fixed free Uploady
 playback. The helper in `tools/gate-resolver/` passes the Cloudflare check and
 solves the captcha so the add-on can reach the real hoster link; set its
 address in **Settings → General → Gate resolver URL**. Uploady free links now
@@ -226,6 +227,7 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.27 | Sharper EDT Labs badge: clean ring, smooth glow |
 | 2.3.28 | Retired helper add-on removed from update bookkeeping |
 | 2.3.29 | Optional gate resolver for `protected.to/f-...` gate links; Uploady free streams taken from the Uploady page |
+| 2.3.30 | Single File RAR backup at 25% buffered when all normal sources fail; buffering notice up to 25%; Yes/No resume after stop or crash; Kodi 19+ resume dialogs fixed |
 
 ## Install
 
