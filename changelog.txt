@@ -1,3 +1,7 @@
++ [B][COLOR lime]2.3.29[/B][/COLOR] [COLOR gold](14-12-2026)[/COLOR]
+- NEW optional gate resolver for `protected.to/f-...` gate links: run the helper in `tools/gate-resolver/` from the [RLSBB+ GitHub repository](https://github.com/edtlabs/plugin.video.rlsbbplus/tree/main/tools/gate-resolver) on your own computer with Chrome, then set its address in Settings → General → Gate resolver URL. It passes the Cloudflare check and solves the captcha so the add-on can reach the real hoster link. Leave it empty and gate links fail as before; every other source works without it
+- FIXED free Uploady links not playing: the old resolver picked the Uploady logo image from the page data instead of the video file. The add-on now reads the video link straight from the Uploady page
+
 + [B][COLOR lime]2.3.28[/B][/COLOR] [COLOR gold](12-12-2026)[/COLOR]
 - removed a retired helper add-on from the update bookkeeping; playback and updates are unchanged
 

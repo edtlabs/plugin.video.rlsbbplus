@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.rlsbbplus" version="2.3.28" name="RLSBB+" provider-name="Cybertr0n">
+<addon id="plugin.video.rlsbbplus" version="2.3.29" name="RLSBB+" provider-name="Cybertr0n">
   <requires>
     <import addon="xbmc.addon" version="18.0.000"/>
 	<import addon="script.module.six" />
@@ -25,7 +25,10 @@
     <source>https://github.com/edtlabs/plugin.video.rlsbbplus</source>
     <website>https://github.com/edtlabs/plugin.video.rlsbbplus</website>
     <repo>https://github.com/edtlabs/plugin.video.rlsbbplus</repo>
-    <news>+ [B][COLOR lime]2.3.28[/B][/COLOR] [COLOR gold](12-12-2026)[/COLOR]
+    <news>+ [B][COLOR lime]2.3.29[/B][/COLOR] [COLOR gold](14-12-2026)[/COLOR]
+- NEW optional gate resolver for protected.to/f-... gate links: run the helper in tools/gate-resolver/ from the GitHub repository edtlabs/plugin.video.rlsbbplus on your own computer with Chrome, then set its address in Settings → General → Gate resolver URL. It passes the Cloudflare check and solves the captcha so the add-on can reach the real hoster link. Leave it empty and gate links fail as before; every other source works without it
+- FIXED free Uploady links not playing: the add-on now takes the video link from the Uploady page instead of picking the Uploady logo image
++ [B][COLOR lime]2.3.28[/B][/COLOR] [COLOR gold](12-12-2026)[/COLOR]
 - removed a retired helper add-on from the update bookkeeping; playback and updates are unchanged
 + [B][COLOR lime]2.3.27[/B][/COLOR] [COLOR gold](11-12-2026)[/COLOR]
 - the EDT Labs badge on the fanart is sharper: a clean gold ring, a smooth glow and a smaller upscale

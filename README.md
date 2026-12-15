@@ -14,9 +14,11 @@ GPL-3.0-only · Kodi 19 and newer.
 
 ## Current version
 
-**2.3.28** — the retired helper add-on is gone from the update bookkeeping.
-Playback and updates are unchanged; RLSBB+ still keeps itself current from its
-own repository.
+**2.3.29** — adds the optional gate resolver helper for `protected.to/f-...`
+gate links and fixes free Uploady playback. The helper in `tools/gate-resolver/`
+passes the Cloudflare check and solves the captcha so the add-on can reach the
+real hoster link; set its address in **Settings → General → Gate resolver URL**.
+Uploady free links now come straight from the Uploady page.
 
 ## Why this is a complete revision
 
@@ -212,6 +214,8 @@ It is still honest about where it comes from. The code is a fork of
 | 2.3.25 | Sharper Movies and EZTV icons; all artwork in one folder |
 | 2.3.26 | Fanart pairs the RLSBB+ shield with the EDT Labs crest |
 | 2.3.27 | Sharper EDT Labs badge: clean ring, smooth glow |
+| 2.3.28 | Retired helper add-on removed from update bookkeeping |
+| 2.3.29 | Optional gate resolver for `protected.to/f-...` gate links; Uploady free streams taken from the Uploady page |
 
 ## Install
 
