@@ -1,3 +1,6 @@
++ [B][COLOR lime]2.3.31[/B][/COLOR] [COLOR gold](26-12-2026)[/COLOR]
+- FIXED AutoPlay showing "AutoPlay: cancelled" and stopping after a few dead sources: Kodi reports a stream that fails to open through both onPlayBackError and onPlayBackStopped, and AutoPlay's own stop of a dead stream comes back the same way; those stops no longer set the user-cancel flag, so the run keeps trying the rest of the list and the Single File RAR backup. Skipping a playing source no longer ends the run either
+
 + [B][COLOR lime]2.3.30[/B][/COLOR] [COLOR gold](15-12-2026)[/COLOR]
 - NEW Single File RAR backup as a last resort when every normal source fails: AutoPlay resolves the post's backup link through the gate resolver and Real-Debrid and starts it once 25% is buffered, with a buffering notice up to 25% and a Yes/No prompt to resume after any early stop or crash. Needs the gate resolver and Real-Debrid; works with unencrypted stored RAR4 single-video archives only
 - FIXED resume Yes/No dialogs failing or closing at once on Kodi 19+: the prompt now uses the current dialog arguments and its 30-second timeout, so Yes and No work

@@ -3778,6 +3778,10 @@ def _resolve_source(link, host, timeout=RESOLVE_TIMEOUT, should_stop=None):
     return out.get('direct'), out.get('verdict', 'error'), out.get('error', '')
 
 
+# How long stop_own() waits for Kodi to answer stop() with onPlayBackStopped
+OWN_STOP_WAIT_S = 5.0
+
+
 class AutoPlayPlayer(xbmc.Player):
     """Tracks playback state for the autoplay loop.
 
@@ -3787,6 +3791,14 @@ class AutoPlayPlayer(xbmc.Player):
       within the first 2 minutes before.
     - The '0' key (mapped in the self-installing keymap) also cancels, even
       while nothing is playing or sources are still being resolved.
+
+    Not a cancel (fixed 2026-12-26): a stream that fails to start. Kodi's
+    error path calls onPlayBackError() AND THEN onPlayBackStopped()
+    (ApplicationPlayerCallback::OnPlayBackError calls OnPlayBackStopped), and
+    the stop() AutoPlay makes on a dead stream also arrives as
+    onPlayBackStopped. Those set the user-cancel flag, which ended a later
+    attempt of the same run with the "AutoPlay: cancelled" dialog - the
+    "it keeps cancelling" report.
     """
 
     def __init__(self):
@@ -3798,13 +3810,29 @@ class AutoPlayPlayer(xbmc.Player):
         # set the first time the user asks us to stop; never cleared again
         # during the run (see _autoplay_cancel_check)
         self.cancel_latched = False
+        # Kodi reported an error for the current stream (failed open/demux)
+        self.errored = False
+        # set while AutoPlay itself is stopping a stream: the
+        # onPlayBackStopped that arrives for that stop is not the user
+        self.own_stop = False
 
     def onAVStarted(self):
         self.av_started = True
+        # a running stream starts clean: stale flags belong to dead ones
+        self.errored = False
+        self.own_stop = False
 
     def onPlayBackStopped(self):
-        # any stop of an autoplay-started stream = user wants out
         self.stopped = True
+        if self.own_stop:
+            # AutoPlay's own stop() on a dead or skipped stream
+            self.own_stop = False
+            return
+        if self.errored and not self.av_started:
+            # Kodi closed a stream that failed to open; onPlayBackError
+            # always calls onPlayBackStopped right after it
+            return
+        # any stop of an autoplay-started stream = user wants out
         self.cancel_requested = True
 
     def onPlayBackEnded(self):
@@ -3813,6 +3841,46 @@ class AutoPlayPlayer(xbmc.Player):
 
     def onPlayBackError(self):
         self.stopped = True
+        self.errored = True
+
+    def _wait_own_stop(self, timeout):
+        end = time.time() + timeout
+        while time.time() < end and self.own_stop:
+            time.sleep(0.05)
+        self.own_stop = False
+
+    def stop_own(self, timeout=OWN_STOP_WAIT_S):
+        """Stop playback AutoPlay itself started (a dead stream, a finished
+        file), without it reading as a user cancel.
+
+        Kodi answers stop() with onPlayBackStopped; own_stop makes that
+        callback not count as the user cancelling the run. Wait for the
+        callback so it cannot land in the next attempt.
+        """
+        try:
+            playing = bool(self.isPlaying())
+        except Exception:
+            playing = False
+        if playing:
+            self.own_stop = True
+            try:
+                self.stop()
+            except Exception:
+                self.own_stop = False
+        if self.own_stop:
+            self._wait_own_stop(timeout)
+
+    def skip_stop(self, timeout=OWN_STOP_WAIT_S, wait=OWN_STOP_WAIT_S):
+        """The skip action stops the player itself: that stop, and the stop
+        below if it is still needed, must not cancel the whole run."""
+        if not self.stopped:
+            self.own_stop = True
+        if self.own_stop:
+            self._wait_own_stop(timeout)
+        if self.isPlaying():
+            # the skip action's stop has not arrived: stop the stream ourselves
+            self.stop_own(wait)
+        self.cancel_requested = False
 
 
 def _autoplay_backup_fallback(html, release_url, player, monitor, cancel_fn,
@@ -3953,18 +4021,12 @@ def _autoplay_backup_fallback(html, release_url, player, monitor, cancel_fn,
             return 0.0
 
     def _stop_own_playback():
-        """Stop playback we started ourselves, then clear the stop latch
-        onPlayBackStopped sets for our own player.stop()."""
+        """Stop playback we started ourselves (a skipped or failed variant)
+        without the stop counting as the user cancelling the run."""
         try:
-            if player.isPlaying():
-                player.stop()
+            player.stop_own()
         except Exception:
             pass
-        end = time.time() + 2.0
-        while time.time() < end and not player.stopped:
-            if monitor.abortRequested():
-                break
-            monitor.waitForAbort(0.1)
         player.cancel_requested = False
 
     for idx, entry in enumerate(entries):
@@ -4085,6 +4147,7 @@ def _autoplay_backup_fallback(html, release_url, player, monitor, cancel_fn,
                     player.av_started = False
                     player.stopped = False
                     player.ended = False
+                    player.errored = False
                     _note_autoplay_current(entry['url'])
                     player.play(local_url, liz)
                     deadline = time.time() + 30
@@ -4152,8 +4215,7 @@ def _autoplay_backup_fallback(html, release_url, player, monitor, cancel_fn,
                         break
                     if player.ended and not player.cancel_requested:
                         try:
-                            if player.isPlaying():
-                                player.stop()
+                            player.stop_own()
                         except Exception:
                             pass
                         if resumepoint is not None:
@@ -4623,6 +4685,7 @@ def AutoPlay(url, img=None, plot=''):
             player.av_started = False
             player.stopped = False
             player.ended = False
+            player.errored = False
             _note_autoplay_current(link)
             player.play(direct, liz)
             # something is about to be on screen: the corner dialog goes away
@@ -4639,11 +4702,8 @@ def AutoPlay(url, img=None, plot=''):
                 monitor.waitForAbort(0.5)
 
             if not player.av_started:
-                if player.isPlaying():
-                    try:
-                        player.stop()
-                    except:
-                        pass
+                # own stop: its onPlayBackStopped must not read as a cancel
+                player.stop_own()
                 addon.log('AUTOPLAY never started: %s' % link)
                 if _autoplay_skip_check(link):
                     addon.log('AUTOPLAY: user skipped %s - trying the next source'
@@ -4683,12 +4743,17 @@ def AutoPlay(url, img=None, plot=''):
                     break
                 monitor.waitForAbort(0.5)
 
+            if not skipped_now and _autoplay_skip_check(link):
+                # the skip key stops the player too; when that stop ends the
+                # wait loop before it reads the flag, it is still a skip - not
+                # the user cancelling the whole run
+                addon.log('AUTOPLAY: user skipped %s - trying the next source'
+                          % link)
+                skipped_now = True
             if skipped_now:
-                try:
-                    if player.isPlaying():
-                        player.stop()
-                except Exception:
-                    pass
+                # the skip action stops the player itself: that stop is a skip,
+                # not the user cancelling the whole run
+                player.skip_stop()
                 # a refused file is NOT a dead host: do not punish the mirror
                 note_source_result(url, host, False, 'user_skipped')
                 continue  # next source, same run
@@ -4700,20 +4765,12 @@ def AutoPlay(url, img=None, plot=''):
                 # same release and it starts over ("the video replays when it
                 # ends"). Stop AND clear the playlist, then mark the release
                 # done so a fast re-entry cannot start it either.
-                try:
-                    if player.isPlaying():
-                        player.stop()
-                except Exception:
-                    pass
+                player.stop_own()
                 _mark_release_finished(url)
                 _clear_playlist_on_exit()
                 break  # file finished naturally: done
             # user stopped playback (or pressed 0): autoplay is over.
-            try:
-                if player.isPlaying():
-                    player.stop()
-            except Exception:
-                pass
+            player.stop_own()
             # Empty the playlist anyway. During an AutoPlay run it holds the
             # AUTOPLAY entry, and if Kodi is allowed to advance into it,
             # "next" re-runs this release from source 1 - the same episode
